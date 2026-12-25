@@ -17,6 +17,7 @@ import StudioSettingsPanel from '../components/studio/StudioSettingsPanel'
 import { useOwnerAuth } from '../hooks/useOwnerAuth'
 import {
   fetchByTreatment,
+  fetchGoals,
   fetchMonthly,
   fetchOverview,
   fetchTopClients,
@@ -53,6 +54,8 @@ export default function StudioDashboard() {
   const [topClients, setTopClients] = useState([])
   const [treatments, setTreatments] = useState([])
   const [sources, setSources] = useState([])
+  const [goals, setGoals] = useState([])
+  const [periodKey, setPeriodKey] = useState('month')
   const [dataLoading, setDataLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -74,14 +77,16 @@ export default function StudioDashboard() {
       fetchTopClients(5),
       fetchByTreatment(),
       fetchBySource(),
+      fetchGoals().catch(() => ({ goals: [] })),
     ])
-      .then(([overviewRes, monthlyRes, topRes, treatmentRes, sourceRes]) => {
+      .then(([overviewRes, monthlyRes, topRes, treatmentRes, sourceRes, goalsRes]) => {
         if (cancelled) return
         setOverview(overviewRes)
         setMonthly(monthlyRes.months || [])
         setTopClients(topRes.clients || [])
         setTreatments(treatmentRes.treatments || [])
         setSources(sourceRes.sources || [])
+        setGoals(goalsRes.goals || [])
       })
       .catch((err) => {
         if (!cancelled) setError(err.message)
@@ -94,6 +99,19 @@ export default function StudioDashboard() {
       cancelled = true
     }
   }, [isAuthenticated])
+
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== 'overview') return undefined
+    let cancelled = false
+    fetchGoals()
+      .then((goalsRes) => {
+        if (!cancelled) setGoals(goalsRes.goals || [])
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated, activeTab])
 
   const handleLogout = () => {
     logout()
@@ -128,29 +146,31 @@ export default function StudioDashboard() {
               <p className="text-sm text-on-surface-variant">Cargando métricas…</p>
             ) : (
               <>
-                <MetricsOverview overview={overview} />
+                <MetricsOverview
+                  overview={overview}
+                  goals={goals}
+                  periodKey={periodKey}
+                  onPeriodChange={setPeriodKey}
+                  onOpenAgenda={() => setActiveTab('agenda')}
+                  onOpenServices={() => {
+                    setServicesSection('historial')
+                    setActiveTab('services')
+                  }}
+                />
+
+                <RevenueChart months={monthly} />
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <TreatmentsPieChart treatments={treatments} valueKey="revenue" />
+                  <SourcePieChart sources={sources} />
+                </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <BestMonthCard bestMonth={overview?.bestMonth} />
                   <TopClientsCard clients={topClients} />
                 </div>
 
-                {overview?.bookingsWithoutPrice > 0 && (
-                  <p className="text-sm text-on-surface-variant bg-surface-container-low rounded-2xl px-4 py-3">
-                    {overview.bookingsWithoutPrice} citas web confirmadas sin precio asignado.
-                  </p>
-                )}
-
                 <BookingsChart months={monthly} bestMonth={overview?.bestMonth} />
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <RevenueChart months={monthly} />
-                  <TreatmentsPieChart treatments={treatments} />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <SourcePieChart sources={sources} />
-                </div>
               </>
             )}
           </motion.div>

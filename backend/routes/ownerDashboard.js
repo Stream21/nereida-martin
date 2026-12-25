@@ -615,20 +615,34 @@ router.get('/availability/range', async (req, res) => {
 
 router.get('/availability', async (req, res) => {
   try {
-    const { date, treatmentId, durationMinutes, allowOutsideHours } = req.query;
+    const { date, treatmentId, durationMinutes, allowOutsideHours, excludeBookingId } = req.query;
     if (!date || !treatmentId) {
       return res.status(400).json({ error: 'date y treatmentId son obligatorios' });
     }
     const availabilityService = require('../services/availabilityService');
-    const data = await availabilityService.getAvailabilityForDate(date, treatmentId, {
-      allowInactiveIds: ['micropigmentacion-soft-pixel'],
-      durationMinutes: durationMinutes != null ? Number(durationMinutes) : null,
-      skipLeadTime: true,
-      allowOutsideHours:
-        allowOutsideHours === '1' ||
-        allowOutsideHours === 'true' ||
-        allowOutsideHours === true,
-    });
+    const outsideHours =
+      allowOutsideHours === '1' ||
+      allowOutsideHours === 'true' ||
+      allowOutsideHours === true;
+    const excludeId = excludeBookingId != null && excludeBookingId !== ''
+      ? Number(excludeBookingId)
+      : null;
+    if (excludeBookingId != null && excludeBookingId !== '' && !Number.isFinite(excludeId)) {
+      return res.status(400).json({ error: 'excludeBookingId no válido' });
+    }
+    const data = excludeId
+      ? await availabilityService.getOwnerAvailabilityForDate(date, treatmentId, {
+          allowInactiveIds: ['micropigmentacion-soft-pixel'],
+          durationMinutes: durationMinutes != null ? Number(durationMinutes) : null,
+          allowOutsideHours: outsideHours,
+          excludeBookingId: excludeId,
+        })
+      : await availabilityService.getAvailabilityForDate(date, treatmentId, {
+          allowInactiveIds: ['micropigmentacion-soft-pixel'],
+          durationMinutes: durationMinutes != null ? Number(durationMinutes) : null,
+          skipLeadTime: true,
+          allowOutsideHours: outsideHours,
+        });
     if (data.error === 'not_found') {
       return res.status(404).json({ error: 'Tratamiento no encontrado' });
     }

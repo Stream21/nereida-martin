@@ -42,7 +42,7 @@ export default function SourcePieChart({ sources }) {
               layout="horizontal"
               verticalAlign="bottom"
               iconType="circle"
-              wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+              wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
             />
           </PieChart>
         </ResponsiveContainer>

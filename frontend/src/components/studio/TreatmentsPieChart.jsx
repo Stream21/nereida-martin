@@ -18,19 +18,34 @@ function prepareData(items, nameKey, valueKey, maxItems = 6) {
   ]
 }
 
-export default function TreatmentsPieChart({ treatments }) {
-  const data = prepareData(treatments, 'treatmentName', 'bookingCount')
+function formatEuro(value) {
+  return new Intl.NumberFormat('es-ES', {
+    style: 'currency',
+    currency: 'EUR',
+    maximumFractionDigits: 0,
+  }).format(value || 0)
+}
+
+export default function TreatmentsPieChart({ treatments, valueKey = 'revenue' }) {
+  const data = prepareData(treatments, 'treatmentName', valueKey)
+  const byRevenue = valueKey === 'revenue'
 
   if (!data.length) {
     return (
-      <ChartCard title="Tratamientos" subtitle="Reservas web y de agenda por servicio">
+      <ChartCard
+        title="Tratamientos"
+        subtitle={byRevenue ? 'Por ingreso de citas ya realizadas' : 'Reservas web y de agenda por servicio'}
+      >
         <p className="text-sm text-on-surface-variant py-8 text-center">Sin datos todavía.</p>
       </ChartCard>
     )
   }
 
   return (
-    <ChartCard title="Tratamientos" subtitle="Reservas web y de agenda por servicio">
+    <ChartCard
+      title="Tratamientos"
+      subtitle={byRevenue ? 'Por ingreso, no solo por cantidad' : 'Reservas web y de agenda por servicio'}
+    >
       <div className="w-full min-h-[260px] h-[260px]">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -49,14 +64,14 @@ export default function TreatmentsPieChart({ treatments }) {
               ))}
             </Pie>
             <Tooltip
-              formatter={(value) => [value, 'Citas']}
+              formatter={(value) => [byRevenue ? formatEuro(value) : value, byRevenue ? 'Ingresos' : 'Citas']}
               contentStyle={{ borderRadius: 12, border: '1px solid #E7E5E4' }}
             />
             <Legend
               layout="horizontal"
               verticalAlign="bottom"
               iconType="circle"
-              wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+              wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
             />
           </PieChart>
         </ResponsiveContainer>

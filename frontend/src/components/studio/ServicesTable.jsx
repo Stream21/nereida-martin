@@ -293,7 +293,7 @@ export default function ServicesTable() {
     <div className="space-y-3 sm:space-y-4">
       <div>
         {/* Mobile toolbar */}
-        <div className="sm:hidden sticky top-11 z-20 -mx-3 px-3 py-2 bg-background/95 backdrop-blur-md border-b border-outline-variant/20 space-y-2">
+        <div className="md:hidden sticky top-12 z-20 -mx-3 px-3 py-2 bg-background/95 backdrop-blur-md border-b border-outline-variant/20 space-y-2">
           <div className="flex gap-2 items-center">
             <button
               type="button"
@@ -361,7 +361,7 @@ export default function ServicesTable() {
         </div>
 
         {/* Desktop filters */}
-        <div className="hidden sm:block bg-surface-container-lowest rounded-3xl border border-outline-variant/30 shadow-[0_4px_20px_rgba(28,25,23,0.05)] overflow-hidden">
+        <div className="hidden md:block bg-surface-container-lowest rounded-3xl border border-outline-variant/30 shadow-[0_4px_20px_rgba(28,25,23,0.05)] overflow-hidden">
         {/* Filtros base */}
         <div className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
           <div className="flex gap-2 flex-1 min-w-0">
@@ -590,7 +590,7 @@ export default function ServicesTable() {
       <div className="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_4px_20px_rgba(28,25,23,0.06)] border border-outline-variant/20 sm:border sm:min-h-[28rem]">
         {/* Mobile cards */}
         <div
-          className={`sm:hidden divide-y divide-outline-variant/25 transition-opacity duration-200 ${
+          className={`md:hidden divide-y divide-outline-variant/25 transition-opacity duration-200 ${
             loading ? 'opacity-55' : 'opacity-100'
           }`}
         >
@@ -617,7 +617,7 @@ export default function ServicesTable() {
         </div>
 
         <div
-          className={`hidden sm:block overflow-x-auto transition-opacity duration-200 ${
+          className={`hidden md:block overflow-x-auto transition-opacity duration-200 ${
             loading ? 'opacity-55' : 'opacity-100'
           }`}
         >
@@ -647,7 +647,7 @@ export default function ServicesTable() {
           </table>
         </div>
         {!loading && data.services.length === 0 && (
-          <p className="hidden sm:block px-4 py-6 text-sm text-on-surface-variant">
+          <p className="hidden md:block px-4 py-6 text-sm text-on-surface-variant">
             No hay servicios con estos filtros.
           </p>
         )}

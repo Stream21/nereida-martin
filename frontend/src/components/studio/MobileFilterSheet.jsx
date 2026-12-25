@@ -22,7 +22,7 @@ export default function MobileFilterSheet({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 bg-on-surface/35 sm:hidden"
+            className="fixed inset-0 z-40 bg-on-surface/35 md:hidden"
             onClick={onClose}
           />
           <motion.div
@@ -33,7 +33,7 @@ export default function MobileFilterSheet({
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-            className="fixed inset-x-0 bottom-0 z-50 sm:hidden rounded-t-3xl bg-surface-container-lowest shadow-[0_-8px_40px_rgba(28,25,23,0.12)] max-h-[min(88dvh,640px)] flex flex-col safe-pb"
+            className="fixed inset-x-0 bottom-0 z-50 md:hidden rounded-t-3xl bg-surface-container-lowest shadow-[0_-8px_40px_rgba(28,25,23,0.12)] max-h-[min(88dvh,640px)] flex flex-col safe-pb"
           >
             <div className="flex items-center justify-center pt-2 pb-1">
               <span className="w-10 h-1 rounded-full bg-outline-variant/60" aria-hidden />

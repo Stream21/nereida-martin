@@ -47,10 +47,10 @@ const PX_PER_HOUR_MOBILE = 72
 
 function useIsMobileCalendar() {
   const [mobile, setMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   )
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)')
+    const mq = window.matchMedia('(max-width: 767px)')
     const onChange = () => setMobile(mq.matches)
     onChange()
     mq.addEventListener('change', onChange)

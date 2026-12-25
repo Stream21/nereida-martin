@@ -1,5 +1,6 @@
 const { query } = require('../db/pool');
-const { TIMEZONE } = require('../utils/studioTimezone');
+const { TIMEZONE, formatStudioDate } = require('../utils/studioTimezone');
+const { getWorkWindowsForDate, getWindowBounds } = require('../utils/studioHours');
 const notesService = require('./ownerNotesService');
 const { formatIntakeForOwner } = require('../config/intakeQuestions');
 const { IMPORTED_CLIENT_EMAIL } = require('./studioSettings');
@@ -40,6 +41,103 @@ const MONTH_LABELS = [
 
 function formatMonthLabel(year, month) {
   return `${MONTH_LABELS[month - 1]} ${year}`;
+}
+
+function shiftMonth(year, month, delta) {
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+}
+
+function percentDelta(current, previous) {
+  if (!previous) return current ? 100 : 0;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+function pointDelta(current, previous) {
+  return Math.round((current - previous) * 10) / 10;
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function datesInPeriod({ year, month }) {
+  const dates = [];
+  if (month) {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let day = 1; day <= lastDay; day += 1) {
+      dates.push(`${year}-${pad2(month)}-${pad2(day)}`);
+    }
+    return dates;
+  }
+  for (let m = 1; m <= 12; m += 1) {
+    dates.push(...datesInPeriod({ year, month: m }));
+  }
+  return dates;
+}
+
+function windowMinutes(window) {
+  return (window.endHour * 60 + window.endMin) - (window.startHour * 60 + window.startMin);
+}
+
+function availableClientMinutes(dates) {
+  return dates.reduce((sum, dateStr) => {
+    const windows = getWorkWindowsForDate(dateStr);
+    return sum + windows.reduce((windowSum, window) => windowSum + windowMinutes(window), 0);
+  }, 0);
+}
+
+function overlapMinutes(startMs, endMs, windowStartMs, windowEndMs) {
+  const overlap = Math.min(endMs, windowEndMs) - Math.max(startMs, windowStartMs);
+  return overlap > 0 ? overlap / 60000 : 0;
+}
+
+function bookedClientSplit(bookings, dateSet) {
+  let inHours = 0;
+  let extra = 0;
+
+  for (const row of bookings) {
+    const start = new Date(row.start_time);
+    const end = new Date(row.end_time);
+    const dateStr = formatStudioDate(start);
+    if (!dateSet.has(dateStr)) continue;
+
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const duration = Math.max(0, (endMs - startMs) / 60000);
+    const windows = getWorkWindowsForDate(dateStr);
+    let inWindow = 0;
+
+    for (const window of windows) {
+      const bounds = getWindowBounds(dateStr, window);
+      inWindow += overlapMinutes(startMs, endMs, bounds.start.getTime(), bounds.end.getTime());
+    }
+
+    inHours += inWindow;
+    extra += Math.max(0, duration - inWindow);
+  }
+
+  return { inHours, extra };
+}
+
+function occupancyPercent(booked, available) {
+  if (!available) return 0;
+  return Math.round((booked / available) * 100);
+}
+
+function occupancyStats(bookings, dates) {
+  const available = availableClientMinutes(dates);
+  const { inHours, extra } = bookedClientSplit(bookings, new Set(dates));
+  return {
+    occupancy: occupancyPercent(inHours + extra, available),
+    occupancyOvertime: occupancyPercent(extra, available),
+  };
+}
+
+function cancelRate(cancelled, completed) {
+  const total = cancelled + completed;
+  if (!total) return 0;
+  return Math.round((cancelled / total) * 100);
 }
 
 function studioMonthExpr(column) {
@@ -149,11 +247,13 @@ async function getOverview() {
   const currentMonth = Number(
     new Intl.DateTimeFormat('en-US', { timeZone: TIMEZONE, month: 'numeric' }).format(now)
   );
+  const prevPeriod = shiftMonth(currentYear, currentMonth, -1);
+  const prevPrevPeriod = shiftMonth(currentYear, currentMonth, -2);
 
   const webFed = webFedSql();
   const imported = importedSql();
 
-  const [overviewRes, bestMonthRes, cancelledRes, clientsRes] = await Promise.all([
+  const [overviewRes, bestMonthRes, cancelledRes, clientsRes, occupancyRes] = await Promise.all([
     query(
       `SELECT
          COUNT(*) FILTER (
@@ -251,12 +351,156 @@ async function getOverview() {
              AND ${studioMonthExpr('b.start_time')} = $1
              AND ${studioMonthNumExpr('b.start_time')} = $2
              AND b.visit_context = 'returning'
-         )::int AS returning_month
+         )::int AS returning_month,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+         )::int AS prev_month_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_month_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         )::int AS prev_priced_month_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_month_contracted_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+         )::int AS prev_month_contracted_bookings,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $5
+             AND ${studioMonthNumExpr('b.start_time')} = $6
+         )::int AS prev_prev_month_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $5
+             AND ${studioMonthNumExpr('b.start_time')} = $6
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_prev_month_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $5
+             AND ${studioMonthNumExpr('b.start_time')} = $6
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         )::int AS prev_prev_priced_month_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${studioMonthExpr('b.start_time')} = $5
+             AND ${studioMonthNumExpr('b.start_time')} = $6
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_prev_month_contracted_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $7
+         )::int AS prev_year_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $7
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_year_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $7
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         )::int AS prev_year_priced_bookings,
+         COALESCE(SUM(t.price) FILTER (
+           WHERE ${webFed}
+             AND ${studioMonthExpr('b.start_time')} = $7
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         ), 0)::numeric AS prev_year_contracted_revenue,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $1
+             AND t.price IS NOT NULL
+             AND NOT COALESCE(b.complimentary, false)
+         )::int AS priced_year_bookings,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $1
+             AND b.visit_context = 'returning'
+         )::int AS returning_year,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $1
+             AND b.visit_context = 'first_studio_visit'
+         )::int AS first_visits_year,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+             AND b.visit_context = 'returning'
+         )::int AS returning_prev_month,
+         COUNT(*) FILTER (
+           WHERE ${webFed}
+             AND ${CONFIRMED_FILTER}
+             AND ${COMPLETED_SQL}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+             AND b.visit_context = 'first_studio_visit'
+         )::int AS first_visits_prev_month,
+         COUNT(*) FILTER (
+           WHERE ${imported}
+             AND ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+         )::int AS imported_prev_month,
+         COUNT(*) FILTER (
+           WHERE ${imported}
+             AND ${studioMonthExpr('b.start_time')} = $1
+         )::int AS imported_year
        FROM bookings b
        JOIN clients c ON b.client_id = c.id
        LEFT JOIN treatments t ON b.treatment_id = t.id
        WHERE ${CONTRACTED_FILTER}`,
-      [currentYear, currentMonth]
+      [currentYear, currentMonth, prevPeriod.year, prevPeriod.month, prevPrevPeriod.year, prevPrevPeriod.month, currentYear - 1]
     ),
     query(
       `SELECT
@@ -281,12 +525,19 @@ async function getOverview() {
          )::int AS month_cancelled,
          COUNT(*) FILTER (
            WHERE ${studioMonthExpr('b.start_time')} = $1
-         )::int AS year_cancelled
+         )::int AS year_cancelled,
+         COUNT(*) FILTER (
+           WHERE ${studioMonthExpr('b.start_time')} = $3
+             AND ${studioMonthNumExpr('b.start_time')} = $4
+         )::int AS prev_month_cancelled,
+         COUNT(*) FILTER (
+           WHERE ${studioMonthExpr('b.start_time')} = $5
+         )::int AS prev_year_cancelled
        FROM bookings b
        JOIN clients c ON b.client_id = c.id
        WHERE b.status = 'cancelled'
          AND ${webFedSql()}`,
-      [currentYear, currentMonth]
+      [currentYear, currentMonth, prevPeriod.year, prevPeriod.month, currentYear - 1]
     ),
     query(
       `SELECT
@@ -299,10 +550,26 @@ async function getOverview() {
            WHERE account_status = 'active'
              AND ${studioMonthExpr('COALESCE(registered_at, created_at)')} = $1
              AND ${studioMonthNumExpr('COALESCE(registered_at, created_at)')} = $2
-         )::int AS new_active_month
+         )::int AS new_active_month,
+         COUNT(*) FILTER (
+           WHERE ${studioMonthExpr('created_at')} = $3
+             AND ${studioMonthNumExpr('created_at')} = $4
+         )::int AS new_clients_prev_month,
+         COUNT(*) FILTER (
+           WHERE ${studioMonthExpr('created_at')} = $1
+         )::int AS new_clients_year
        FROM clients
        WHERE ${notImportedClientSql('clients')}`,
-      [currentYear, currentMonth]
+      [currentYear, currentMonth, prevPeriod.year, prevPeriod.month]
+    ),
+    query(
+      `SELECT b.start_time, b.end_time
+       FROM bookings b
+       JOIN clients c ON b.client_id = c.id
+       WHERE ${CONTRACTED_FILTER}
+         AND ${webFedSql()}
+         AND ${studioMonthExpr('b.start_time')} >= $1`,
+      [currentYear - 1]
     ),
   ]);
 
@@ -334,28 +601,157 @@ async function getOverview() {
 
   const cancelledRow = cancelledRes.rows[0] || {};
   const clientsRow = clientsRes.rows[0] || {};
+  const occupancyBookings = occupancyRes.rows || [];
+
+  const monthDates = datesInPeriod({ year: currentYear, month: currentMonth });
+  const prevDates = datesInPeriod({ year: prevPeriod.year, month: prevPeriod.month });
+  const prevPrevDates = datesInPeriod({ year: prevPrevPeriod.year, month: prevPrevPeriod.month });
+  const yearDates = datesInPeriod({ year: currentYear });
+  const prevYearDates = datesInPeriod({ year: currentYear - 1 });
+
+  const occupancyMonthStats = occupancyStats(occupancyBookings, monthDates);
+  const occupancyPrevMonthStats = occupancyStats(occupancyBookings, prevDates);
+  const occupancyPrevPrevMonthStats = occupancyStats(occupancyBookings, prevPrevDates);
+  const occupancyYearStats = occupancyStats(occupancyBookings, yearDates);
+  const occupancyPrevYearStats = occupancyStats(occupancyBookings, prevYearDates);
+  const occupancyMonth = occupancyMonthStats.occupancy;
+  const occupancyPrevMonth = occupancyPrevMonthStats.occupancy;
+  const occupancyPrevPrevMonth = occupancyPrevPrevMonthStats.occupancy;
+  const occupancyYear = occupancyYearStats.occupancy;
+  const occupancyPrevYear = occupancyPrevYearStats.occupancy;
+
+  const prevMonthRevenue = Number(row.prev_month_revenue) || 0;
+  const prevMonthBookings = row.prev_month_bookings || 0;
+  const prevPricedCount = row.prev_priced_month_bookings || 0;
+  const prevAverageTicket =
+    prevPricedCount > 0 ? Math.round((prevMonthRevenue / prevPricedCount) * 100) / 100 : 0;
+  const prevPrevMonthRevenue = Number(row.prev_prev_month_revenue) || 0;
+  const prevPrevPricedCount = row.prev_prev_priced_month_bookings || 0;
+  const prevPrevAverageTicket =
+    prevPrevPricedCount > 0 ? Math.round((prevPrevMonthRevenue / prevPrevPricedCount) * 100) / 100 : 0;
+  const yearRevenue = Number(row.year_revenue) || 0;
+  const yearBookings = row.year_bookings || 0;
+  const pricedYearCount = row.priced_year_bookings || 0;
+  const yearAverageTicket =
+    pricedYearCount > 0 ? Math.round((yearRevenue / pricedYearCount) * 100) / 100 : 0;
+  const prevYearRevenue = Number(row.prev_year_revenue) || 0;
+  const prevYearPricedCount = row.prev_year_priced_bookings || 0;
+  const prevYearAverageTicket =
+    prevYearPricedCount > 0 ? Math.round((prevYearRevenue / prevYearPricedCount) * 100) / 100 : 0;
+  const averageTicket = pricedCount > 0 ? Math.round((monthRevenue / pricedCount) * 100) / 100 : 0;
+  const monthContractedRevenue = Number(row.month_contracted_revenue) || 0;
+  const prevMonthContractedRevenue = Number(row.prev_month_contracted_revenue) || 0;
+  const yearContractedRevenue = Number(row.year_contracted_revenue) || 0;
+  const prevYearContractedRevenue = Number(row.prev_year_contracted_revenue) || 0;
+  const cancelledMonth = cancelledRow.month_cancelled || 0;
+  const cancelledPrevMonth = cancelledRow.prev_month_cancelled || 0;
+  const cancelledYear = cancelledRow.year_cancelled || 0;
+  const cancelledPrevYear = cancelledRow.prev_year_cancelled || 0;
+  const returningPrevMonth = row.returning_prev_month || 0;
+  const returningYear = row.returning_year || 0;
+
+  const periods = {
+    month: {
+      key: 'month',
+      label: formatMonthLabel(currentYear, currentMonth),
+      compareLabel: formatMonthLabel(prevPeriod.year, prevPeriod.month),
+      revenue: monthRevenue,
+      revenueDelta: percentDelta(monthRevenue, prevMonthRevenue),
+      contractedRevenue: monthContractedRevenue,
+      contractedDelta: percentDelta(monthContractedRevenue, prevMonthContractedRevenue),
+      averageTicket,
+      ticketDelta: Math.round((averageTicket - prevAverageTicket) * 100) / 100,
+      occupancy: occupancyMonth,
+      occupancyOvertime: occupancyMonthStats.occupancyOvertime,
+      occupancyDelta: pointDelta(occupancyMonth, occupancyPrevMonth),
+      bookings: monthBookings,
+      contractedBookings: row.month_contracted_bookings || 0,
+      returningRate:
+        monthBookings > 0 ? Math.round((returningMonth / monthBookings) * 100) : 0,
+      firstVisits: row.first_visits_month || 0,
+      newClients: clientsRow.new_clients_month || 0,
+      cancelled: cancelledMonth,
+      cancelRate: cancelRate(cancelledMonth, monthBookings),
+      imported: row.imported_month || 0,
+    },
+    prev: {
+      key: 'prev',
+      label: formatMonthLabel(prevPeriod.year, prevPeriod.month),
+      compareLabel: formatMonthLabel(prevPrevPeriod.year, prevPrevPeriod.month),
+      revenue: prevMonthRevenue,
+      revenueDelta: percentDelta(prevMonthRevenue, prevPrevMonthRevenue),
+      contractedRevenue: prevMonthContractedRevenue,
+      contractedDelta: percentDelta(
+        prevMonthContractedRevenue,
+        Number(row.prev_prev_month_contracted_revenue) || 0
+      ),
+      averageTicket: prevAverageTicket,
+      ticketDelta: Math.round((prevAverageTicket - prevPrevAverageTicket) * 100) / 100,
+      occupancy: occupancyPrevMonth,
+      occupancyOvertime: occupancyPrevMonthStats.occupancyOvertime,
+      occupancyDelta: pointDelta(occupancyPrevMonth, occupancyPrevPrevMonth),
+      bookings: prevMonthBookings,
+      contractedBookings: row.prev_month_contracted_bookings || 0,
+      returningRate:
+        prevMonthBookings > 0 ? Math.round((returningPrevMonth / prevMonthBookings) * 100) : 0,
+      firstVisits: row.first_visits_prev_month || 0,
+      newClients: clientsRow.new_clients_prev_month || 0,
+      cancelled: cancelledPrevMonth,
+      cancelRate: cancelRate(cancelledPrevMonth, prevMonthBookings),
+      imported: row.imported_prev_month || 0,
+    },
+    year: {
+      key: 'year',
+      label: String(currentYear),
+      compareLabel: String(currentYear - 1),
+      revenue: yearRevenue,
+      revenueDelta: percentDelta(yearRevenue, prevYearRevenue),
+      contractedRevenue: yearContractedRevenue,
+      contractedDelta: percentDelta(yearContractedRevenue, prevYearContractedRevenue),
+      averageTicket: yearAverageTicket,
+      ticketDelta: Math.round((yearAverageTicket - prevYearAverageTicket) * 100) / 100,
+      occupancy: occupancyYear,
+      occupancyOvertime: occupancyYearStats.occupancyOvertime,
+      occupancyDelta: pointDelta(occupancyYear, occupancyPrevYear),
+      bookings: yearBookings,
+      contractedBookings: row.year_contracted_bookings || 0,
+      returningRate: yearBookings > 0 ? Math.round((returningYear / yearBookings) * 100) : 0,
+      firstVisits: row.first_visits_year || 0,
+      newClients: clientsRow.new_clients_year || 0,
+      cancelled: cancelledYear,
+      cancelRate: cancelRate(cancelledYear, yearBookings),
+      imported: row.imported_year || 0,
+    },
+  };
 
   return {
     period: { year: currentYear, month: currentMonth, label: formatMonthLabel(currentYear, currentMonth) },
+    prevPeriod: {
+      year: prevPeriod.year,
+      month: prevPeriod.month,
+      label: formatMonthLabel(prevPeriod.year, prevPeriod.month),
+    },
+    periods,
     monthRevenue,
-    yearRevenue: Number(row.year_revenue) || 0,
+    yearRevenue,
     monthBookings,
-    yearBookings: row.year_bookings || 0,
+    yearBookings,
     contractedRevenue: Number(row.contracted_revenue) || 0,
     contractedBookings: row.contracted_bookings || 0,
-    yearContractedRevenue: Number(row.year_contracted_revenue) || 0,
+    yearContractedRevenue,
     yearContractedBookings: row.year_contracted_bookings || 0,
-    monthContractedRevenue: Number(row.month_contracted_revenue) || 0,
+    monthContractedRevenue,
     monthContractedBookings: row.month_contracted_bookings || 0,
     pendingReviewBookings: row.pending_review_bookings || 0,
-    averageTicket: pricedCount > 0 ? Math.round((monthRevenue / pricedCount) * 100) / 100 : 0,
+    averageTicket,
+    occupancyMonth,
     newClientsMonth: clientsRow.new_clients_month || 0,
     activeClients: clientsRow.active_clients || 0,
     newActiveMonth: clientsRow.new_active_month || 0,
     bookingsWithoutPrice: row.bookings_without_price || 0,
     cancelledBookings: cancelledRow.total_cancelled || 0,
-    cancelledBookingsMonth: cancelledRow.month_cancelled || 0,
-    cancelledBookingsYear: cancelledRow.year_cancelled || 0,
+    cancelledBookingsMonth: cancelledMonth,
+    cancelledBookingsYear: cancelledYear,
     importedBookingsTotal: row.imported_total || 0,
     importedBookingsMonth: row.imported_month || 0,
     upcomingWeekBookings: upcomingRes.rows[0]?.count || 0,

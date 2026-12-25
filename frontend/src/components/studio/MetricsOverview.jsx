@@ -1,3 +1,5 @@
+import { motion } from 'framer-motion'
+
 function formatEuro(value) {
   return new Intl.NumberFormat('es-ES', {
     style: 'currency',
@@ -6,133 +8,277 @@ function formatEuro(value) {
   }).format(value || 0)
 }
 
-function KpiCard({ label, value, hint, tone = 'default' }) {
-  const toneClass =
-    tone === 'imported'
-      ? 'bg-surface-container-low border-outline-variant/40'
-      : 'bg-surface-container-lowest border-outline-variant/30'
+function formatDelta(value, { suffix = '%', pts = false } = {}) {
+  const amount = Number(value) || 0
+  const sign = amount > 0 ? '+' : ''
+  if (pts) return `${sign}${amount} pts`
+  if (suffix === '€') return `${sign}${formatEuro(amount)}`
+  return `${sign}${amount}${suffix}`
+}
 
+function deltaClass(value) {
+  if (value > 0) return 'text-emerald-800'
+  if (value < 0) return 'text-amber-800'
+  return 'text-on-surface-variant'
+}
+
+const listVariants = {
+  animate: { transition: { staggerChildren: 0.1 } },
+}
+
+const itemVariants = {
+  initial: { opacity: 0, y: 12 },
+  animate: { opacity: 1, y: 0 },
+}
+
+function KpiCard({ label, value, hint, delta, note }) {
   return (
-    <div
-      className={`${toneClass} rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_rgba(28,25,23,0.06)] border`}
+    <motion.article
+      variants={itemVariants}
+      className="bg-surface-container-lowest rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_rgba(28,25,23,0.06)] border border-outline-variant/30"
     >
-      <p className="text-[11px] uppercase tracking-wide text-on-surface-variant">{label}</p>
+      <p className="text-xs uppercase tracking-wide text-on-surface-variant">{label}</p>
       <p className="font-headline text-2xl sm:text-3xl text-on-surface mt-1">{value}</p>
-      {hint && <p className="text-xs text-on-surface-variant mt-1">{hint}</p>}
+      {note && <p className="text-sm mt-1 text-amber-800">{note}</p>}
+      {hint && (
+        <p className={`text-sm mt-1 ${delta != null ? deltaClass(delta) : 'text-on-surface-variant'}`}>
+          {hint}
+        </p>
+      )}
+    </motion.article>
+  )
+}
+
+function GoalBar({ label, currentLabel, targetLabel, ratio }) {
+  const width = Math.max(0, Math.min(100, Math.round((ratio || 0) * 100)))
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3 text-sm mb-1.5">
+        <span className="text-on-surface-variant">{label}</span>
+        <strong className="text-on-surface font-medium">
+          {currentLabel} / {targetLabel}
+        </strong>
+      </div>
+      <div className="h-2.5 rounded-full bg-surface-container-low overflow-hidden">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${width}%` }} />
+      </div>
     </div>
   )
 }
 
-function SectionTitle({ children }) {
-  return (
-    <p className="text-xs uppercase tracking-wide text-on-surface-variant px-0.5">{children}</p>
-  )
-}
+const PERIODS = [
+  { id: 'month', label: 'Este mes' },
+  { id: 'prev', label: 'Mes anterior' },
+  { id: 'year', label: 'Este año' },
+]
 
-export default function MetricsOverview({ overview }) {
+export default function MetricsOverview({
+  overview,
+  goals = [],
+  periodKey,
+  onPeriodChange,
+  onOpenAgenda,
+  onOpenServices,
+}) {
   if (!overview) return null
 
+  const snapshot = overview.periods?.[periodKey] || overview.periods?.month
+  if (!snapshot) return null
+
+  const compare = snapshot.compareLabel
+  const goalMap = Object.fromEntries((goals || []).map((goal) => [goal.metricKey, goal.targetValue]))
+  const revenueGoal = periodKey === 'year' ? goalMap.yearly_revenue : goalMap.monthly_revenue
+  const bookingsGoal = periodKey === 'year' ? null : goalMap.monthly_bookings
+  const newClientsGoal = periodKey === 'year' ? null : goalMap.new_clients
+
   return (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <SectionTitle>Servicios contratados</SectionTitle>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-          <KpiCard
-            label="Importe contratado"
-            value={formatEuro(overview.contractedRevenue)}
-            hint={
-              overview.pendingReviewBookings
-                ? `${overview.contractedBookings} servicios · ${overview.pendingReviewBookings} en revisión`
-                : `${overview.contractedBookings} servicios · cuenta prevista`
-            }
-          />
-          <KpiCard
-            label="Contratado este año"
-            value={formatEuro(overview.yearContractedRevenue)}
-            hint={`${overview.yearContractedBookings ?? 0} servicios`}
-          />
-          <KpiCard
-            label="Contratado este mes"
-            value={formatEuro(overview.monthContractedRevenue)}
-            hint={`${overview.monthContractedBookings ?? 0} servicios · ${overview.period?.label}`}
-          />
-        </div>
+    <div className="space-y-4">
+      <div>
+        <h2 className="font-headline text-2xl sm:text-3xl text-on-surface">Cómo va el estudio</h2>
+        <p className="text-sm text-on-surface-variant mt-1">
+          {snapshot.label} · lectura rápida entre citas
+        </p>
       </div>
 
-      <div className="space-y-2">
-        <SectionTitle>Citas ya realizadas</SectionTitle>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-          <KpiCard
-            label="Ingresos del mes"
-            value={formatEuro(overview.monthRevenue)}
-            hint={`${overview.period?.label} · citas ya realizadas`}
-          />
-          <KpiCard
-            label="Ingresos del año"
-            value={formatEuro(overview.yearRevenue)}
-            hint={`${overview.yearBookings} citas realizadas`}
-          />
-          <KpiCard
-            label="Citas del mes"
-            value={overview.monthBookings}
-            hint={`Ticket medio ${formatEuro(overview.averageTicket)}`}
-          />
-          <KpiCard
-            label="Citas canceladas"
-            value={overview.cancelledBookings ?? 0}
-            hint={`${overview.cancelledBookingsMonth ?? 0} este mes · ${overview.cancelledBookingsYear ?? 0} este año`}
-          />
-        </div>
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Periodo">
+        {PERIODS.map((period) => {
+          const active = period.id === periodKey
+          return (
+            <motion.button
+              key={period.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              whileTap={{ scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              onClick={() => onPeriodChange(period.id)}
+              className={`cursor-pointer shrink-0 min-h-11 rounded-full px-4 text-sm border ${
+                active
+                  ? 'bg-primary-fixed border-primary text-on-primary-container font-semibold'
+                  : 'bg-surface-container-lowest border-outline-variant/50 text-on-surface'
+              }`}
+            >
+              {period.label}
+            </motion.button>
+          )
+        })}
       </div>
 
-      <div className="space-y-2">
-        <SectionTitle>Actividad del estudio</SectionTitle>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-          <KpiCard
-            label="Clientas activas"
-            value={overview.activeClients ?? 0}
-            hint="Cuentas con acceso a la web"
-          />
-          <KpiCard
-            label="Altas este mes"
-            value={overview.newClientsMonth}
-            hint={`${overview.newActiveMonth ?? 0} activadas este mes`}
-          />
-          <KpiCard
-            label="Próximos 7 días"
-            value={overview.upcomingWeekBookings ?? 0}
-            hint="Citas confirmadas en la agenda"
-          />
-          <KpiCard
-            label="Primeras visitas"
-            value={overview.firstVisitsMonth ?? 0}
-            hint="Este mes"
-          />
+      <motion.div
+        className="grid grid-cols-2 xl:grid-cols-4 gap-3"
+        variants={listVariants}
+        initial="initial"
+        animate="animate"
+      >
+        <KpiCard
+          label={periodKey === 'year' ? 'Ingresos del año' : 'Ingresos realizados'}
+          value={formatEuro(snapshot.revenue)}
+          hint={`${formatDelta(snapshot.revenueDelta)} vs ${compare}`}
+          delta={snapshot.revenueDelta}
+        />
+        <KpiCard
+          label={periodKey === 'year' ? 'Contratado este año' : 'Ingresos contratados'}
+          value={formatEuro(snapshot.contractedRevenue)}
+          hint={`${formatDelta(snapshot.contractedDelta)} vs ${compare}`}
+          delta={snapshot.contractedDelta}
+        />
+        <KpiCard
+          label="Ticket medio"
+          value={formatEuro(snapshot.averageTicket)}
+          hint={`${formatDelta(snapshot.ticketDelta, { suffix: '€' })} vs ${compare}`}
+          delta={snapshot.ticketDelta}
+        />
+        <KpiCard
+          label="Ocupación de agenda"
+          value={`${snapshot.occupancy ?? 0}%`}
+          note={
+            snapshot.occupancyOvertime > 0
+              ? `${snapshot.occupancyOvertime}% sobreesfuerzo`
+              : null
+          }
+          hint={`${formatDelta(snapshot.occupancyDelta, { pts: true })} vs ${compare}`}
+          delta={snapshot.occupancyDelta}
+        />
+      </motion.div>
+
+      <section className="space-y-2">
+        <h3 className="font-headline text-xl text-on-surface">Para atender hoy</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            onClick={onOpenAgenda}
+            className="cursor-pointer min-h-14 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left flex items-center justify-between gap-3"
+          >
+            <span>
+              <strong className="block text-sm text-on-surface">Citas en revisión</strong>
+              <span className="text-xs text-on-surface-variant">Confirmar o marcar no apta</span>
+            </span>
+            <span className="min-w-7 h-7 rounded-full bg-primary text-on-primary text-sm font-semibold grid place-items-center px-2">
+              {overview.pendingReviewBookings ?? 0}
+            </span>
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            onClick={onOpenServices}
+            className="cursor-pointer min-h-14 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left flex items-center justify-between gap-3"
+          >
+            <span>
+              <strong className="block text-sm text-on-surface">Sin precio asignado</strong>
+              <span className="text-xs text-on-surface-variant">Citas web confirmadas</span>
+            </span>
+            <span className="min-w-7 h-7 rounded-full bg-primary text-on-primary text-sm font-semibold grid place-items-center px-2">
+              {overview.bookingsWithoutPrice ?? 0}
+            </span>
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            onClick={onOpenAgenda}
+            className="cursor-pointer min-h-14 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left flex items-center justify-between gap-3"
+          >
+            <span>
+              <strong className="block text-sm text-on-surface">Próximos 7 días</strong>
+              <span className="text-xs text-on-surface-variant">Abrir agenda</span>
+            </span>
+            <span className="min-w-7 h-7 rounded-full bg-primary text-on-primary text-sm font-semibold grid place-items-center px-2">
+              {overview.upcomingWeekBookings ?? 0}
+            </span>
+          </motion.button>
+        </div>
+      </section>
+
+      {periodKey !== 'prev' && (
+      <section className="bg-surface-container-lowest rounded-3xl p-4 sm:p-5 border border-outline-variant/30 shadow-[0_4px_20px_rgba(28,25,23,0.06)] space-y-4">
+        <h3 className="font-headline text-xl text-on-surface">
+          {periodKey === 'year' ? `Objetivos de ${snapshot.label}` : `Objetivos de ${snapshot.label}`}
+        </h3>
+        {revenueGoal || bookingsGoal || newClientsGoal ? (
+          <>
+            {revenueGoal ? (
+              <GoalBar
+                label={periodKey === 'year' ? 'Ingresos del año' : 'Ingresos del mes'}
+                currentLabel={formatEuro(snapshot.revenue)}
+                targetLabel={formatEuro(revenueGoal)}
+                ratio={snapshot.revenue / revenueGoal}
+              />
+            ) : null}
+            {bookingsGoal ? (
+              <GoalBar
+                label="Citas del mes"
+                currentLabel={String(snapshot.bookings ?? 0)}
+                targetLabel={String(bookingsGoal)}
+                ratio={(snapshot.bookings || 0) / bookingsGoal}
+              />
+            ) : null}
+            {newClientsGoal ? (
+              <GoalBar
+                label="Altas del mes"
+                currentLabel={String(snapshot.newClients ?? 0)}
+                targetLabel={String(newClientsGoal)}
+                ratio={(snapshot.newClients || 0) / newClientsGoal}
+              />
+            ) : null}
+          </>
+        ) : (
+          <p className="text-sm text-on-surface-variant">
+            Aún no hay objetivos. Puedes definirlos en Ajustes.
+          </p>
+        )}
+      </section>
+      )}
+
+      <details className="bg-surface-container-lowest rounded-3xl border border-outline-variant/30 px-4 py-1">
+        <summary className="cursor-pointer min-h-12 flex items-center font-medium text-on-surface">
+          Más indicadores
+        </summary>
+        <div className="grid grid-cols-2 gap-3 pb-4">
           <KpiCard
             label="Clientas que vuelven"
-            value={`${overview.returningRateMonth ?? 0}%`}
-            hint="Citas de clientas conocidas este mes"
-          />
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <SectionTitle>Google Calendar</SectionTitle>
-        <div className="grid grid-cols-2 gap-3">
-          <KpiCard
-            tone="imported"
-            label="Citas importadas"
-            value={overview.importedBookingsTotal ?? 0}
-            hint="Total histórico"
+            value={`${snapshot.returningRate ?? 0}%`}
+            hint={`${snapshot.firstVisits ?? 0} primeras visitas`}
           />
           <KpiCard
-            tone="imported"
-            label="Importadas este mes"
-            value={overview.importedBookingsMonth ?? 0}
-            hint={overview.period?.label}
+            label="Altas"
+            value={snapshot.newClients ?? 0}
+            hint={`${overview.activeClients ?? 0} clientas activas`}
+          />
+          <KpiCard
+            label="Cancelación"
+            value={`${snapshot.cancelRate ?? 0}%`}
+            hint={`${snapshot.cancelled ?? 0} citas en el periodo`}
+          />
+          <KpiCard
+            label="Google Calendar"
+            value={snapshot.imported ?? 0}
+            hint="Citas importadas en el periodo"
           />
         </div>
-      </div>
+      </details>
     </div>
   )
 }

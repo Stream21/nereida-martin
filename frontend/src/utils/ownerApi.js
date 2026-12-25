@@ -90,6 +90,21 @@ export function fetchBySource() {
   return ownerFetch('/metrics/by-source')
 }
 
+export function fetchGoals({ year, month } = {}) {
+  const params = new URLSearchParams()
+  if (year) params.set('year', year)
+  if (month) params.set('month', month)
+  const qs = params.toString()
+  return ownerFetch(`/goals${qs ? `?${qs}` : ''}`)
+}
+
+export function saveGoal({ metricKey, periodYear, periodMonth, targetValue }) {
+  return ownerFetch('/goals', {
+    method: 'POST',
+    body: JSON.stringify({ metricKey, periodYear, periodMonth, targetValue }),
+  })
+}
+
 export function fetchClients({
   search = '',
   page = 1,
@@ -290,10 +305,17 @@ export function fetchOwnerGroupAvailability({ date, clientIds, durationMinutes }
   return ownerFetch(`/availability/group?${params}`)
 }
 
-export function fetchOwnerAvailability({ date, treatmentId, durationMinutes, allowOutsideHours }) {
+export function fetchOwnerAvailability({
+  date,
+  treatmentId,
+  durationMinutes,
+  allowOutsideHours,
+  excludeBookingId,
+}) {
   const params = new URLSearchParams({ date, treatmentId })
   if (durationMinutes != null) params.set('durationMinutes', String(durationMinutes))
   if (allowOutsideHours) params.set('allowOutsideHours', '1')
+  if (excludeBookingId != null) params.set('excludeBookingId', String(excludeBookingId))
   return ownerFetch(`/availability?${params}`)
 }
 

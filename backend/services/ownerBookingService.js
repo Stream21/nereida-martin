@@ -946,12 +946,14 @@ async function updateOwnerBooking(bookingId, { date, time, startTime, treatmentI
   const end = new Date(start.getTime() + blockDuration * 60000);
   const dateStr = formatStudioDate(start);
   const timeStr = formatStudioTime(start);
-  const slotAvailable = await availabilityService.hasSlotAvailable(
+  const slotAvailable = await availabilityService.hasOwnerSlotAvailable(
     dateStr,
     timeStr,
     blockDuration,
-    booking.id,
-    { skipLeadTime: true, skipWorkHours: true }
+    {
+      excludeBookingId: booking.id,
+      excludeGoogleEventId: booking.google_event_id || null,
+    }
   );
   if (!slotAvailable) {
     return { error: 'Horario no disponible', status: 409 };

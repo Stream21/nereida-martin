@@ -220,6 +220,8 @@ export default function BookingDetailContent({
       date: editDate,
       treatmentId: editTreatmentId,
       durationMinutes: editDuration,
+      allowOutsideHours: true,
+      excludeBookingId: numericId,
     })
       .then((res) => {
         if (cancelled) return
@@ -234,7 +236,7 @@ export default function BookingDetailContent({
     return () => {
       cancelled = true
     }
-  }, [editing, editDate, editTreatmentId, editDuration, booking?.isJoint])
+  }, [editing, editDate, editTreatmentId, editDuration, booking?.isJoint, booking?.isGroup, numericId])
 
   const handleOwnerCancel = async () => {
     if (!Number.isFinite(numericId) || actionLoading) return

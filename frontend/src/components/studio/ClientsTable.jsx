@@ -600,7 +600,7 @@ export default function ClientsTable() {
       />
       <div ref={tableTopRef}>
         {/* Mobile: sticky search + chips (minimal chrome) */}
-        <div className="sm:hidden sticky top-11 z-20 -mx-3 px-3 py-2 bg-background/95 backdrop-blur-md border-b border-outline-variant/20 space-y-2">
+        <div className="md:hidden sticky top-12 z-20 -mx-3 px-3 py-2 bg-background/95 backdrop-blur-md border-b border-outline-variant/20 space-y-2">
           <div className="flex gap-2">
             <label className="relative flex-1 min-w-0">
               <span className="sr-only">Buscar</span>
@@ -664,7 +664,7 @@ export default function ClientsTable() {
         </div>
 
         {/* Desktop filters */}
-        <div className="hidden sm:block bg-surface-container-lowest rounded-3xl border border-outline-variant/30 shadow-[0_4px_20px_rgba(28,25,23,0.05)] overflow-hidden">
+        <div className="hidden md:block bg-surface-container-lowest rounded-3xl border border-outline-variant/30 shadow-[0_4px_20px_rgba(28,25,23,0.05)] overflow-hidden">
         <div className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
           <label className="flex-1 min-w-0 sm:min-w-[12rem]">
             <span className="sr-only">Buscar</span>
@@ -865,7 +865,7 @@ export default function ClientsTable() {
       <div className="bg-surface-container-lowest rounded-2xl sm:rounded-2xl overflow-hidden shadow-[0_4px_20px_rgba(28,25,23,0.06)] sm:min-h-[28rem] border border-outline-variant/20 sm:border-0">
         {/* Mobile card list */}
         <div
-          className={`sm:hidden divide-y divide-outline-variant/25 transition-opacity duration-200 ${
+          className={`md:hidden divide-y divide-outline-variant/25 transition-opacity duration-200 ${
             loading ? 'opacity-55' : 'opacity-100'
           }`}
         >
@@ -909,7 +909,7 @@ export default function ClientsTable() {
 
         {/* Desktop table */}
         <div
-          className={`hidden sm:block overflow-x-auto transition-opacity duration-200 ${
+          className={`hidden md:block overflow-x-auto transition-opacity duration-200 ${
             loading ? 'opacity-55' : 'opacity-100'
           }`}
         >
@@ -941,7 +941,7 @@ export default function ClientsTable() {
                           className={`inline-flex items-center gap-1 text-xs rounded-full pl-1.5 pr-2.5 py-1 ${s.className}`}
                         >
                           <Icon name={s.icon} className="text-sm" />
-                          <span className="hidden sm:inline">{s.label}</span>
+                          <span className="hidden md:inline">{s.label}</span>
                         </span>
                       )
                     })()}
@@ -960,7 +960,7 @@ export default function ClientsTable() {
           </table>
         </div>
         {!loading && data.clients.length === 0 && (
-          <p className="hidden sm:block px-4 py-6 text-sm text-on-surface-variant">No hay clientes que coincidan.</p>
+          <p className="hidden md:block px-4 py-6 text-sm text-on-surface-variant">No hay clientes que coincidan.</p>
         )}
       </div>
 

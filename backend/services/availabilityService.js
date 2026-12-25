@@ -82,6 +82,64 @@ async function getBusyRangesForDate(dateStr, excludeBookingId = null) {
   return [...bookedRanges, ...ghostRanges];
 }
 
+async function getBookedRangesForOwnerDate(dateStr, excludeBookingId = null) {
+  const windows = getOwnerDisplayWindowsForDate(dateStr);
+  if (windows.length === 0) return [];
+
+  const first = getWindowBounds(dateStr, windows[0]);
+  const last = getWindowBounds(dateStr, windows[windows.length - 1]);
+
+  const params = [first.start.toISOString(), last.end.toISOString()];
+  let sql = `SELECT start_time, end_time FROM bookings
+     WHERE status IN ('confirmed', 'pending_review', 'pending_companion', 'google_overlap')
+       AND start_time < $2
+       AND end_time > $1`;
+
+  if (excludeBookingId) {
+    sql += ' AND id != $3';
+    params.push(excludeBookingId);
+  }
+
+  const result = await query(sql, params);
+
+  return result.rows.map((row) => ({
+    start: new Date(row.start_time).getTime(),
+    end: new Date(row.end_time).getTime(),
+  }));
+}
+
+async function resolveOwnerGoogleExclusion(excludeBookingId, excludeGoogleEventId = null) {
+  if (excludeGoogleEventId) {
+    return { excludeBookingId, excludeGoogleEventId };
+  }
+  if (!excludeBookingId) {
+    return { excludeBookingId: null, excludeGoogleEventId: null };
+  }
+
+  const result = await query('SELECT google_event_id FROM bookings WHERE id = $1', [
+    excludeBookingId,
+  ]);
+  return {
+    excludeBookingId,
+    excludeGoogleEventId: result.rows[0]?.google_event_id || null,
+  };
+}
+
+async function getOwnerBusyRangesForDate(
+  dateStr,
+  { excludeBookingId = null, excludeGoogleEventId = null } = {}
+) {
+  const exclusion = await resolveOwnerGoogleExclusion(excludeBookingId, excludeGoogleEventId);
+  const [bookedRanges, ghostRanges] = await Promise.all([
+    getBookedRangesForOwnerDate(dateStr, exclusion.excludeBookingId),
+    getGhostBlockRangesForDate(dateStr, exclusion).catch((err) => {
+      console.warn(`Ghost blocks skipped for owner ${dateStr}:`, err.message);
+      return [];
+    }),
+  ]);
+  return [...bookedRanges, ...ghostRanges];
+}
+
 // Client-facing start times: consecutive appointments packed by treatment
 // duration (10:00, 10:45, 11:30... for 45 min). The internal 15-min grid is
 // only used to re-anchor after a conflict, so clients never see raw grid slots.
@@ -315,6 +373,86 @@ async function hasSlotAvailable(
   if (!skipLeadTime && isBeforeMinLead(start.getTime())) return false;
 
   const busyRanges = await getBusyRangesForDate(dateStr, excludeBookingId);
+  return !hasOverlapWithRanges(start, end, busyRanges);
+}
+
+async function getOwnerAvailabilityForDate(
+  dateStr,
+  treatmentId,
+  {
+    allowInactiveIds = [],
+    durationMinutes = null,
+    allowOutsideHours = true,
+    excludeBookingId = null,
+    excludeGoogleEventId = null,
+  } = {}
+) {
+  const allowInactive = allowInactiveIds.includes(treatmentId);
+  const treatmentResult = await query(
+    allowInactive
+      ? 'SELECT duration_min, duration_max FROM treatments WHERE id = $1'
+      : 'SELECT duration_min, duration_max FROM treatments WHERE id = $1 AND active = true',
+    [treatmentId]
+  );
+
+  if (treatmentResult.rows.length === 0) {
+    return { error: 'not_found' };
+  }
+
+  const treatment = treatmentResult.rows[0];
+  const defaultBlock = blockDurationMinutes(
+    treatment.duration_max || treatment.duration_min
+  );
+  const blockMinutes =
+    durationMinutes != null ? snapDurationToGrid(durationMinutes, defaultBlock) : defaultBlock;
+
+  if (isWeekendDay(dateStr)) {
+    return {
+      slots: [],
+      date: dateStr,
+      treatmentId,
+      slotMinutes: SLOT_MINUTES,
+      blockMinutes,
+    };
+  }
+
+  const busyRanges = await getOwnerBusyRangesForDate(dateStr, {
+    excludeBookingId,
+    excludeGoogleEventId,
+  });
+  const slots = getSlotsForDate(dateStr, blockMinutes, busyRanges, Date.now(), {
+    skipLeadTime: true,
+    allowOutsideHours,
+  });
+
+  return {
+    slots,
+    date: dateStr,
+    treatmentId,
+    slotMinutes: SLOT_MINUTES,
+    blockMinutes,
+  };
+}
+
+async function hasOwnerSlotAvailable(
+  dateStr,
+  timeStr,
+  blockMinutes,
+  { excludeBookingId = null, excludeGoogleEventId = null } = {}
+) {
+  if (isWeekendDay(dateStr)) return false;
+
+  const [hour, minute] = timeStr.split(':').map(Number);
+  const start = studioLocalToDate(dateStr, hour, minute);
+  const end = new Date(start.getTime() + blockMinutes * 60000);
+
+  if (!isOnGrid(start)) return false;
+  if (!slotFitsInOwnerDisplayWindows(dateStr, start.getTime(), end.getTime())) return false;
+
+  const busyRanges = await getOwnerBusyRangesForDate(dateStr, {
+    excludeBookingId,
+    excludeGoogleEventId,
+  });
   return !hasOverlapWithRanges(start, end, busyRanges);
 }
 
@@ -953,8 +1091,10 @@ module.exports = {
   getSlotsInRange,
   getAvailabilityInRange,
   getAvailabilityForDate,
+  getOwnerAvailabilityForDate,
   getAvailableDatesForMonth,
   hasSlotAvailable,
+  hasOwnerSlotAvailable,
   findNextAvailableSlot,
   loadJointTreatmentBlocks,
   getJointSlotsForDate,

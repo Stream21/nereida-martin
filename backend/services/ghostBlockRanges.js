@@ -80,6 +80,34 @@ function isBusyGoogleEvent(event) {
   return true;
 }
 
+function isExcludedGoogleEvent(event, { excludeGoogleEventId = null, excludeBookingId = null } = {}) {
+  if (!event) return false;
+  if (excludeGoogleEventId && event.id === excludeGoogleEventId) return true;
+  const webBookingId = event.extendedProperties?.private?.bookingId;
+  if (
+    excludeBookingId != null &&
+    webBookingId != null &&
+    String(webBookingId) === String(excludeBookingId)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function loadBusyFromGoogleExcluding(timeMin, timeMax, exclude) {
+  const { events } = await googleCalendar.listEvents({
+    timeMin,
+    timeMax,
+    showDeleted: false,
+  });
+  const ranges = [];
+  for (const event of events) {
+    if (isExcludedGoogleEvent(event, exclude)) continue;
+    appendGoogleBusyEventRanges(event, ranges);
+  }
+  return ranges;
+}
+
 function appendGoogleBusyEventRanges(event, ranges, { onlyDateStr = null } = {}) {
   if (!isBusyGoogleEvent(event)) return;
 
@@ -111,9 +139,12 @@ function appendGoogleBusyEventRanges(event, ranges, { onlyDateStr = null } = {})
   });
 }
 
-async function getGhostBlockRangesForDate(dateStr) {
+async function getGhostBlockRangesForDate(dateStr, exclude = null) {
   const timeMin = new Date(`${dateStr}T00:00:00`).toISOString();
   const timeMax = new Date(`${dateStr}T23:59:59`).toISOString();
+  if (exclude && (exclude.excludeGoogleEventId || exclude.excludeBookingId)) {
+    return loadBusyFromGoogleExcluding(timeMin, timeMax, exclude);
+  }
   return fetchBusyRanges(timeMin, timeMax);
 }
 
@@ -214,4 +245,5 @@ module.exports = {
   getGhostBlockRangesForDate,
   getGhostBlockRangesInRange,
   listGoogleCalendarItemsInRange,
+  isExcludedGoogleEvent,
 };
