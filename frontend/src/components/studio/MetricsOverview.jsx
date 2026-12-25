@@ -31,7 +31,7 @@ const itemVariants = {
   animate: { opacity: 1, y: 0 },
 }
 
-function KpiCard({ label, value, hint, delta, note }) {
+function KpiCard({ label, value, hint, delta, note, caption }) {
   return (
     <motion.article
       variants={itemVariants}
@@ -39,6 +39,7 @@ function KpiCard({ label, value, hint, delta, note }) {
     >
       <p className="text-xs uppercase tracking-wide text-on-surface-variant">{label}</p>
       <p className="font-headline text-2xl sm:text-3xl text-on-surface mt-1">{value}</p>
+      {caption && <p className="text-xs mt-1 text-on-surface-variant">{caption}</p>}
       {note && <p className="text-sm mt-1 text-amber-800">{note}</p>}
       {hint && (
         <p className={`text-sm mt-1 ${delta != null ? deltaClass(delta) : 'text-on-surface-variant'}`}>
@@ -149,8 +150,9 @@ export default function MetricsOverview({
           delta={snapshot.ticketDelta}
         />
         <KpiCard
-          label="Ocupación de agenda"
+          label="Ocupación de citas"
           value={`${snapshot.occupancy ?? 0}%`}
+          caption="Solo citas de la app, sin importadas de Google"
           note={
             snapshot.occupancyOvertime > 0
               ? `${snapshot.occupancyOvertime}% sobreesfuerzo`

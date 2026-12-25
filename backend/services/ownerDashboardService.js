@@ -125,13 +125,71 @@ function occupancyPercent(booked, available) {
   return Math.round((booked / available) * 100);
 }
 
-function occupancyStats(bookings, dates) {
-  const available = availableClientMinutes(dates);
+function mergeRanges(ranges) {
+  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const range of sorted) {
+    const last = merged[merged.length - 1];
+    if (!last || range.start > last.end) {
+      merged.push({ start: range.start, end: range.end });
+    } else {
+      last.end = Math.max(last.end, range.end);
+    }
+  }
+  return merged;
+}
+
+function isClosedCalendarItem(item) {
+  return Boolean(item?.isGhost || item?.isAllDay);
+}
+
+function closedClientMinutes(closedItems, dates) {
+  const dateSet = new Set(dates);
+  const rangesByDate = new Map();
+
+  for (const item of closedItems || []) {
+    if (!isClosedCalendarItem(item)) continue;
+    const start = new Date(item.startTime);
+    const end = new Date(item.endTime);
+    const dateStr = item.dateKey || formatStudioDate(start);
+    if (!dateSet.has(dateStr)) continue;
+    if (!rangesByDate.has(dateStr)) rangesByDate.set(dateStr, []);
+    rangesByDate.get(dateStr).push({ start: start.getTime(), end: end.getTime() });
+  }
+
+  let total = 0;
+  for (const dateStr of dates) {
+    const windows = getWorkWindowsForDate(dateStr);
+    if (windows.length === 0) continue;
+    const merged = mergeRanges(rangesByDate.get(dateStr) || []);
+    for (const window of windows) {
+      const bounds = getWindowBounds(dateStr, window);
+      for (const range of merged) {
+        total += overlapMinutes(range.start, range.end, bounds.start.getTime(), bounds.end.getTime());
+      }
+    }
+  }
+  return total;
+}
+
+function occupancyStats(bookings, dates, closedItems = []) {
+  const available = Math.max(0, availableClientMinutes(dates) - closedClientMinutes(closedItems, dates));
   const { inHours, extra } = bookedClientSplit(bookings, new Set(dates));
   return {
     occupancy: occupancyPercent(inHours + extra, available),
     occupancyOvertime: occupancyPercent(extra, available),
   };
+}
+
+async function loadOccupancyClosedItems(fromDateStr, toDateStr) {
+  try {
+    const from = getWindowBounds(fromDateStr, { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }).start;
+    const to = getWindowBounds(toDateStr, { startHour: 23, startMin: 59, endHour: 23, endMin: 59 }).start;
+    return await listGoogleCalendarItemsInRange(from.toISOString(), to.toISOString());
+  } catch (err) {
+    console.warn('Occupancy closed hours skipped:', err.message);
+    return [];
+  }
 }
 
 function cancelRate(cancelled, completed) {
@@ -253,7 +311,7 @@ async function getOverview() {
   const webFed = webFedSql();
   const imported = importedSql();
 
-  const [overviewRes, bestMonthRes, cancelledRes, clientsRes, occupancyRes] = await Promise.all([
+  const [overviewRes, bestMonthRes, cancelledRes, clientsRes, occupancyRes, occupancyClosedItems] = await Promise.all([
     query(
       `SELECT
          COUNT(*) FILTER (
@@ -571,6 +629,7 @@ async function getOverview() {
          AND ${studioMonthExpr('b.start_time')} >= $1`,
       [currentYear - 1]
     ),
+    loadOccupancyClosedItems(`${currentYear - 1}-01-01`, `${currentYear}-12-31`),
   ]);
 
   const row = overviewRes.rows[0];
@@ -609,11 +668,11 @@ async function getOverview() {
   const yearDates = datesInPeriod({ year: currentYear });
   const prevYearDates = datesInPeriod({ year: currentYear - 1 });
 
-  const occupancyMonthStats = occupancyStats(occupancyBookings, monthDates);
-  const occupancyPrevMonthStats = occupancyStats(occupancyBookings, prevDates);
-  const occupancyPrevPrevMonthStats = occupancyStats(occupancyBookings, prevPrevDates);
-  const occupancyYearStats = occupancyStats(occupancyBookings, yearDates);
-  const occupancyPrevYearStats = occupancyStats(occupancyBookings, prevYearDates);
+  const occupancyMonthStats = occupancyStats(occupancyBookings, monthDates, occupancyClosedItems);
+  const occupancyPrevMonthStats = occupancyStats(occupancyBookings, prevDates, occupancyClosedItems);
+  const occupancyPrevPrevMonthStats = occupancyStats(occupancyBookings, prevPrevDates, occupancyClosedItems);
+  const occupancyYearStats = occupancyStats(occupancyBookings, yearDates, occupancyClosedItems);
+  const occupancyPrevYearStats = occupancyStats(occupancyBookings, prevYearDates, occupancyClosedItems);
   const occupancyMonth = occupancyMonthStats.occupancy;
   const occupancyPrevMonth = occupancyPrevMonthStats.occupancy;
   const occupancyPrevPrevMonth = occupancyPrevPrevMonthStats.occupancy;
