@@ -86,6 +86,10 @@ export function fetchByTreatment() {
   return ownerFetch('/metrics/by-treatment')
 }
 
+export function fetchContractedTreatments(limit = 8) {
+  return ownerFetch(`/metrics/contracted-treatments?limit=${limit}`)
+}
+
 export function fetchBySource() {
   return ownerFetch('/metrics/by-source')
 }

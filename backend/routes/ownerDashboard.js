@@ -826,6 +826,17 @@ router.get('/metrics/by-treatment', async (req, res) => {
   }
 });
 
+router.get('/metrics/contracted-treatments', async (req, res) => {
+  try {
+    const limit = Math.min(20, Math.max(1, parseInt(req.query.limit, 10) || 8));
+    const data = await dashboard.getContractedByTreatment(limit);
+    res.json({ treatments: data });
+  } catch (err) {
+    console.error('Owner contracted treatments error:', err);
+    res.status(500).json({ error: 'Error interno del servidor' });
+  }
+});
+
 router.get('/metrics/by-source', async (req, res) => {
   try {
     const data = await dashboard.getBySource();

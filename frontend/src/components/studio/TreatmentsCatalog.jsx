@@ -26,6 +26,7 @@ const emptyForm = {
   category: 'cejas',
   name: '',
   tag: '',
+  description: '',
   durationMin: 45,
   durationMax: '',
   price: '',
@@ -66,6 +67,7 @@ function TreatmentFormModal({ mode, initial, categories, onClose, onSaved }) {
           category: initial.category,
           name: initial.name || '',
           tag: initial.tag || '',
+          description: initial.description || '',
           durationMin: initial.durationMin ?? 45,
           durationMax: initial.durationMax ?? '',
           price: initial.price ?? '',
@@ -91,6 +93,7 @@ function TreatmentFormModal({ mode, initial, categories, onClose, onSaved }) {
         category: form.category,
         name: form.name.trim(),
         tag: form.tag.trim() || null,
+        description: form.description.trim() || null,
         durationMin: Number(form.durationMin),
         durationMax: form.durationMax === '' ? null : Number(form.durationMax),
         price: form.price === '' ? null : Number(form.price),
@@ -197,6 +200,20 @@ function TreatmentFormModal({ mode, initial, categories, onClose, onSaved }) {
             onChange={(e) => setField('tag', e.target.value)}
             placeholder="Ej. Laminado + perfilado"
             className={`${fieldClass} mt-1.5`}
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-[10px] font-label font-bold tracking-widest uppercase text-primary">
+            Descripción en la web
+          </span>
+          <textarea
+            value={form.description}
+            onChange={(e) => setField('description', e.target.value)}
+            rows={4}
+            maxLength={2000}
+            placeholder="Texto que verá la clienta al abrir el tratamiento"
+            className={`${fieldClass} mt-1.5 resize-y min-h-24`}
           />
         </label>
 

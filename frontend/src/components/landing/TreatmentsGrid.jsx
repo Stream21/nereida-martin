@@ -1,147 +1,75 @@
-import { useState, useRef, useCallback, useEffect } from 'react'
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import useScrollReveal from '../../hooks/useScrollReveal'
 import Icon from '../ui/Icon'
 
-const categories = [
+const API_URL = import.meta.env.VITE_API_URL || ''
+
+const CATEGORY_META = [
   { id: 'cejas', label: 'Cejas', icon: 'visibility' },
   { id: 'pestanas', label: 'Pestañas', icon: 'remove_red_eye' },
   { id: 'rostro', label: 'Cuidado de la piel', icon: 'spa' },
   { id: 'depilacion', label: 'Depilación facial', icon: 'content_cut' },
   { id: 'smile', label: 'Tendencias', icon: 'diamond' },
+  { id: 'general', label: 'Otros', icon: 'spa' },
 ]
 
-const treatments = {
-  cejas: {
-    items: [
-      {
+const PERFILADO_IDS = new Set(['brow-design-primera', 'brow-design-seguimiento'])
+
+const listVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: { staggerChildren: 0.1 },
+  },
+}
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 12 },
+  visible: { opacity: 1, y: 0 },
+}
+
+function buildShowcaseItems(treatments) {
+  const items = []
+  let perfiladoAdded = false
+
+  for (const treatment of treatments) {
+    if (PERFILADO_IDS.has(treatment.id)) {
+      if (perfiladoAdded) continue
+      const primera = treatments.find((item) => item.id === 'brow-design-primera')
+      const seguimiento = treatments.find((item) => item.id === 'brow-design-seguimiento')
+      const source = primera || seguimiento || treatment
+      items.push({
+        key: 'perfilado',
+        category: 'cejas',
         name: 'Perfilado',
         tag: 'Primera vez o mantenimiento',
+        duration: source.duration,
+        description:
+          primera?.description
+          || source.description
+          || 'El punto de partida para transformar tu mirada. Si es tu primera visita, reservamos Perfilado primera vez; si ya constas en el estudio, te asignamos mantenimiento automáticamente.',
         bookingIntent: 'perfilado',
-        duration: '45 minutos',
-        description:
-          'El punto de partida para transformar tu mirada. Incluye un estudio de visajismo y una epilación precisa con hilo o pinza. Si es tu primera visita en la plataforma, reservamos Perfilado primera vez; si ya constas en el estudio, te asignamos mantenimiento automáticamente.',
-      },
-      {
-        name: 'Perfilado Conjunto',
-        tag: 'Dos perfilados seguidos',
-        bookingId: 'perfilado-conjunto',
-        duration: '1 hora',
-        description:
-          'Ven con una amiga y reservad el mismo hueco. Dos perfilados consecutivos de 30 minutos cada una, una hora en total. El precio se calcula según el historial de cada una (primera vez o mantenimiento).',
-      },
-      {
-        name: 'Brow Define',
-        tag: 'Diseño + Tinte + Perfilado',
-        bookingId: 'brow-define',
-        duration: '60 minutos',
-        description:
-          'Ideal para aportar densidad, rellenar visualmente espacios sombreados y dar color. Combinamos el estudio de visajismo y el perfilado con un tinte personalizado que resalta e intensifica la mirada de forma inmediata.',
-      },
-      {
-        name: 'Brow Lami',
-        tag: 'Laminado + Perfilado',
-        bookingId: 'brow-lami',
-        duration: '60 minutos',
-        description:
-          'El tratamiento estrella para disciplinar, peinar y dar volumen a las cejas rebeldes o finas. Diseñamos y fijamos la dirección del vello para conseguir un efecto óptico de ceja más poblada, limpia y definida.',
-      },
-      {
-        name: 'Brow Lami Define',
-        tag: 'Laminado + Perfilado + Tinte',
-        bookingId: 'brow-lami-define',
-        duration: '75 minutos',
-        description:
-          'La transformación absoluta para tus cejas. Un tratamiento integral que combina el moldeado del laminado, la precisión del diseño y la intensidad del tinte. Perfecto para un efecto de ceja densa, peinada y definida de larga duración.',
-      },
-      {
-        name: 'Brow Henna',
-        tag: 'Henna + Perfilado',
-        bookingId: 'brow-henna',
-        duration: '60 minutos',
-        description:
-          'Diseño y definición con coloración natural. La henna tiñe tanto el vello como la piel subyacente, creando un efecto sombreado tipo maquillaje ideal para rellenar huecos y dar una definición impecable.',
-      },
-      {
-        name: 'Brow Restored',
-        tag: 'Dermapen en Cejas',
-        bookingId: 'brow-restored',
-        duration: '45 minutos',
-        description:
-          'Tratamiento regenerador avanzado para cejas despobladas o debilitadas. Mediante la tecnología Dermapen, estimulamos el folículo piloso y favorecemos el crecimiento del vello desde la raíz, devolviendo la densidad perdida.',
-      },
-      {
-        name: 'Micropigmentación Soft Pixel Brow',
-        bookingId: 'micropigmentacion-soft-pixel',
-        duration: '3 horas',
-        description:
-          'Diseño de cejas semipermanente con una técnica avanzada de efecto polvo o pixelado. Logramos un sombreado suave, difuminado y elegante que aporta una definición perfecta y natural durante meses, olvidándote de maquillarlas a diario.',
-        isMicro: true,
-        requestOnly: true,
-      },
-    ],
-  },
-  pestanas: {
-    items: [
-      {
-        name: 'Lifting koreano',
-        tag: 'Lifting + tinte',
-        bookingId: 'lash-lift-korean',
-        duration: '2 horas',
-        description:
-          'El tratamiento definitivo para elevar y curvar tus pestañas naturales desde la raíz. Añadimos un toque de color para intensificar la mirada, logrando un efecto de pestañas visiblemente más largas, oscuras y definidas. Además, incluye una sesión de hidratación profunda que nutre y protege el pelo, garantizando un resultado radiante, sano y de larga duración.',
-      },
-    ],
-  },
-  rostro: {
-    items: [
-      {
-        name: 'Skin Reset',
-        tag: 'Limpieza Facial Coreana',
-        bookingId: 'skin-reset',
-        duration: '75 minutos',
-        description:
-          'Un reinicio completo para tu piel basado en los exigentes estándares de la cosmética coreana. Una limpieza profunda y respetuosa que elimina impurezas, equilibra y aporta una luminosidad inmediata, dejando el rostro radiante y oxigenado.',
-      },
-      {
-        name: 'Skin Boost',
-        tag: 'Dermapen Facial',
-        bookingId: 'skin-boost',
-        duration: '45 minutos',
-        description:
-          'Tratamiento de inducción de colágeno para renovar la piel desde el interior. Atenúa líneas de expresión, minimiza poros y mejora la textura general del rostro mediante microcanales que potencian la absorción de principios activos avanzados.',
-      },
-    ],
-  },
-  depilacion: {
-    items: [
-      {
-        name: 'Depilación labio superior',
-        bookingId: 'labio-superior',
-        description:
-          'Eliminación del vello de forma rápida y eficaz mediante técnicas de alta precisión para un acabado suave y limpio.',
-      },
-      {
-        name: 'Depilación facial completa',
-        bookingId: 'depilacion-facial',
-        description:
-          'Diseño y limpieza del vello facial no deseado, adaptándonos a las necesidades de tu piel para garantizar un resultado terso y libre de irritaciones.',
-      },
-    ],
-  },
-  smile: {
-    items: [
-      {
-        name: 'Smile Gem',
-        tag: 'Swarovski',
-        bookingId: 'smile-gem',
-        description:
-          'Añade un toque de brillo único y seguro a tu sonrisa. Aplicamos cristales Swarovski auténticos mediante una técnica de adhesión dental profesional, totalmente indolora y respetuosa con tu esmalte.',
-        note: 'Valorar según diseño.',
-      },
-    ],
-  },
+      })
+      perfiladoAdded = true
+      continue
+    }
+
+    items.push({
+      key: treatment.id,
+      category: treatment.category,
+      name: treatment.name,
+      tag: treatment.tag,
+      duration: treatment.duration,
+      description: treatment.description,
+      bookingId: treatment.id,
+      requestOnly: Boolean(treatment.requestOnly),
+      isMicro: treatment.id === 'micropigmentacion-soft-pixel',
+    })
+  }
+
+  return items
 }
 
 function TreatmentCard({ treatment, onBook, onRequest }) {
@@ -157,6 +85,7 @@ function TreatmentCard({ treatment, onBook, onRequest }) {
   return (
     <motion.div
       layout
+      variants={itemVariants}
       className="bg-surface-container-lowest rounded-2xl border border-outline-variant/10 overflow-hidden hover:border-primary/20 transition-colors"
     >
       <button
@@ -219,11 +148,9 @@ function TreatmentCard({ treatment, onBook, onRequest }) {
             className="overflow-hidden"
           >
             <div className="px-6 pb-6 space-y-4 border-t border-outline-variant/10 pt-4">
-              <p className="text-sm text-on-surface-variant leading-relaxed">{treatment.description}</p>
-
-              {treatment.note && (
-                <p className="text-sm italic text-primary/70">{treatment.note}</p>
-              )}
+              <p className="text-sm text-on-surface-variant leading-relaxed">
+                {treatment.description || 'Te asesoraré para confirmar si este tratamiento encaja contigo.'}
+              </p>
 
               {(treatment.bookingId || treatment.bookingIntent) && (
                 <motion.button
@@ -246,17 +173,66 @@ function TreatmentCard({ treatment, onBook, onRequest }) {
 export default function TreatmentsGrid() {
   const [searchParams] = useSearchParams()
   const initialCat = searchParams.get('cat')
-  const [activeTab, setActiveTab] = useState(
-    initialCat && treatments[initialCat] ? initialCat : 'cejas'
-  )
+  const [activeTab, setActiveTab] = useState(initialCat || 'cejas')
   const { ref, isInView } = useScrollReveal()
   const navigate = useNavigate()
   const tabsRef = useRef(null)
   const microNoticeRef = useRef(null)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(false)
-  const activeData = treatments[activeTab]
-  const hasMicro = activeData.items.some((t) => t.isMicro)
+  const [catalog, setCatalog] = useState([])
+  const [popular, setPopular] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const showcaseItems = useMemo(() => buildShowcaseItems(catalog), [catalog])
+  const categories = useMemo(
+    () => CATEGORY_META.filter((cat) => showcaseItems.some((item) => item.category === cat.id)),
+    [showcaseItems]
+  )
+  const resolvedTab = categories.some((cat) => cat.id === activeTab)
+    ? activeTab
+    : (categories[0]?.id || activeTab)
+  const activeData = showcaseItems.filter((item) => item.category === resolvedTab)
+  const hasMicro = activeData.some((item) => item.isMicro)
+
+  useEffect(() => {
+    let cancelled = false
+
+    Promise.all([
+      fetch(`${API_URL}/api/treatments/showcase`).then(async (res) => {
+        if (!res.ok) throw new Error('showcase')
+        const data = await res.json()
+        if (!Array.isArray(data)) throw new Error('showcase')
+        return data
+      }),
+      fetch(`${API_URL}/api/treatments/popular?limit=3`)
+        .then(async (res) => {
+          if (!res.ok) return []
+          const data = await res.json()
+          return Array.isArray(data.treatments) ? data.treatments : []
+        })
+        .catch(() => []),
+    ])
+      .then(([treatments, popularTreatments]) => {
+        if (cancelled) return
+        setCatalog(treatments)
+        setPopular(popularTreatments)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setCatalog([])
+        setPopular([])
+        setError('No se pudieron cargar los tratamientos. Inténtalo de nuevo en unos minutos.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const checkScroll = useCallback(() => {
     const el = tabsRef.current
@@ -275,7 +251,7 @@ export default function TreatmentsGrid() {
       el.removeEventListener('scroll', checkScroll)
       window.removeEventListener('resize', checkScroll)
     }
-  }, [checkScroll])
+  }, [checkScroll, categories.length])
 
   const scrollToTab = useCallback((catId) => {
     setActiveTab(catId)
@@ -290,7 +266,7 @@ export default function TreatmentsGrid() {
   useEffect(() => {
     const cat = searchParams.get('cat')
     const focus = searchParams.get('focus')
-    if (cat && treatments[cat]) {
+    if (cat && categories.some((item) => item.id === cat)) {
       scrollToTab(cat)
     }
     if (focus === 'micro') {
@@ -300,7 +276,7 @@ export default function TreatmentsGrid() {
       return () => window.clearTimeout(t)
     }
     return undefined
-  }, [searchParams, scrollToTab])
+  }, [searchParams, scrollToTab, categories])
 
   const handleBookTreatment = useCallback((treatment) => {
     if (treatment.bookingIntent) {
@@ -313,6 +289,10 @@ export default function TreatmentsGrid() {
   const handleRequestMicro = useCallback(() => {
     navigate('/solicitar-micro')
   }, [navigate])
+
+  const handlePopularClick = useCallback((item) => {
+    if (item.category) scrollToTab(item.category)
+  }, [scrollToTab])
 
   return (
     <section id="treatments" className="py-24 px-6 scroll-mt-24">
@@ -336,85 +316,126 @@ export default function TreatmentsGrid() {
           </p>
         </motion.div>
 
-        {/* Category tabs */}
-        <div className="relative mb-10">
-          {canScrollLeft && (
-            <div className="absolute left-0 top-0 bottom-0 w-8 bg-linear-to-r from-background to-transparent z-10 pointer-events-none md:hidden" />
-          )}
-          {canScrollRight && (
-            <div className="absolute right-0 top-0 bottom-0 w-8 bg-linear-to-l from-background to-transparent z-10 pointer-events-none md:hidden" />
-          )}
-          <div
-            ref={tabsRef}
-            className="flex gap-2 overflow-x-auto no-scrollbar pb-2 snap-x snap-mandatory scroll-px-1 justify-start md:justify-center"
-          >
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                data-cat={cat.id}
-                onClick={() => scrollToTab(cat.id)}
-                className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-sm font-label font-bold whitespace-nowrap transition-all shrink-0 snap-start ${
-                  activeTab === cat.id
-                    ? 'bg-primary text-white editorial-shadow'
-                    : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
-                }`}
-              >
-                <Icon name={cat.icon} className="text-sm" />
-                {cat.label}
-              </button>
-            ))}
-            <div className="shrink-0 w-4 md:hidden" aria-hidden="true" />
-          </div>
-        </div>
-
-        {/* Category content */}
-        <AnimatePresence mode="wait">
+        {popular.length > 0 && (
           <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 15 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3 }}
+            className="mb-8 rounded-3xl bg-surface-container-low px-4 py-4 sm:px-5"
           >
-            {/* Treatment cards */}
-            <div className="space-y-3">
-              {activeData.items.map((treatment) => (
-                <TreatmentCard
-                  key={treatment.bookingId || treatment.bookingIntent || `${treatment.name}-${treatment.tag || ''}`}
-                  treatment={treatment}
-                  onBook={handleBookTreatment}
-                  onRequest={handleRequestMicro}
-                />
+            <p className="text-center text-[10px] font-label font-bold tracking-[0.25em] uppercase text-primary mb-3">
+              Los más reservados
+            </p>
+            <motion.div
+              className="flex flex-wrap justify-center gap-2"
+              variants={listVariants}
+              initial="hidden"
+              animate="visible"
+            >
+              {popular.map((item, index) => (
+                <motion.button
+                  key={item.id}
+                  type="button"
+                  variants={itemVariants}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => handlePopularClick(item)}
+                  className="inline-flex items-center gap-2 rounded-full bg-surface-container-lowest px-3.5 py-2 text-sm text-on-surface border border-outline-variant/20"
+                >
+                  <span className="text-xs font-bold text-primary">{index + 1}</span>
+                  {item.name}
+                </motion.button>
               ))}
+            </motion.div>
+          </motion.div>
+        )}
+
+        {loading ? (
+          <p className="text-center text-sm text-on-surface-variant py-10">Cargando tratamientos…</p>
+        ) : error ? (
+          <p className="text-center text-sm text-error py-10">{error}</p>
+        ) : (
+          <>
+            <div className="relative mb-10">
+              {canScrollLeft && (
+                <div className="absolute left-0 top-0 bottom-0 w-8 bg-linear-to-r from-background to-transparent z-10 pointer-events-none md:hidden" />
+              )}
+              {canScrollRight && (
+                <div className="absolute right-0 top-0 bottom-0 w-8 bg-linear-to-l from-background to-transparent z-10 pointer-events-none md:hidden" />
+              )}
+              <div
+                ref={tabsRef}
+                className="flex gap-2 overflow-x-auto no-scrollbar pb-2 snap-x snap-mandatory scroll-px-1 justify-start md:justify-center"
+              >
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    data-cat={cat.id}
+                    onClick={() => scrollToTab(cat.id)}
+                    className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-sm font-label font-bold whitespace-nowrap transition-all shrink-0 snap-start ${
+                      resolvedTab === cat.id
+                        ? 'bg-primary text-white editorial-shadow'
+                        : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+                    }`}
+                  >
+                    <Icon name={cat.icon} className="text-sm" />
+                    {cat.label}
+                  </button>
+                ))}
+                <div className="shrink-0 w-4 md:hidden" aria-hidden="true" />
+              </div>
             </div>
 
-            {/* Micropigmentation notice */}
-            {hasMicro && (
-              <div
-                ref={microNoticeRef}
-                className="mt-6 bg-primary/5 rounded-2xl p-6 border border-primary/10"
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={resolvedTab}
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
               >
-                <div className="flex items-start gap-3">
-                  <Icon name="info" className="text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-bold text-on-surface mb-1">Información importante</p>
-                    <p className="text-sm text-on-surface-variant">
-                      La micropigmentación no se reserva online: solicítala y Nereida te agendará
-                      cuando más os convenga. El resultado final se perfecciona en una sesión de
-                      retoque.
-                    </p>
-                    <button
-                      onClick={handleRequestMicro}
-                      className="mt-3 text-sm font-bold text-primary hover:underline"
-                    >
-                      Solicitar micropigmentación
-                    </button>
+                <motion.div
+                  className="space-y-3"
+                  variants={listVariants}
+                  initial="hidden"
+                  animate="visible"
+                >
+                  {activeData.map((treatment) => (
+                    <TreatmentCard
+                      key={treatment.key}
+                      treatment={treatment}
+                      onBook={handleBookTreatment}
+                      onRequest={handleRequestMicro}
+                    />
+                  ))}
+                </motion.div>
+
+                {hasMicro && (
+                  <div
+                    ref={microNoticeRef}
+                    className="mt-6 bg-primary/5 rounded-2xl p-6 border border-primary/10"
+                  >
+                    <div className="flex items-start gap-3">
+                      <Icon name="info" className="text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-bold text-on-surface mb-1">Información importante</p>
+                        <p className="text-sm text-on-surface-variant">
+                          La micropigmentación no se reserva online: solicítala y Nereida te agendará
+                          cuando más os convenga. El resultado final se perfecciona en una sesión de
+                          retoque.
+                        </p>
+                        <button
+                          onClick={handleRequestMicro}
+                          className="mt-3 text-sm font-bold text-primary hover:underline"
+                        >
+                          Solicitar micropigmentación
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
-          </motion.div>
-        </AnimatePresence>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </>
+        )}
       </div>
     </section>
   )

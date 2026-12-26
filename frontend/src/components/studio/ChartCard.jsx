@@ -1,4 +1,4 @@
-const CHART_COLORS = ['#B78B7D', '#8F726A', '#C9A89C', '#6B6460', '#E5D4CE', '#A8A29E', '#D4B5AA', '#57534E']
+const CHART_COLORS = ['#C45C4A', '#D4A017', '#2F7D6D', '#3F6F99', '#C47B3A', '#7A4E8A', '#5E8A32', '#8C4A3A']
 
 export { CHART_COLORS }
 

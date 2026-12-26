@@ -1,7 +1,9 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
+const { query } = require('./db/pool');
 
 const treatmentsRouter = require('./routes/treatments');
 const availabilityRouter = require('./routes/availability');
@@ -58,11 +60,26 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'Error interno del servidor' });
 });
 
+async function ensureTreatmentsDescriptionColumn() {
+  const sql = fs.readFileSync(
+    path.join(__dirname, 'db', 'migration_treatments_description.sql'),
+    'utf8'
+  );
+  await query(sql);
+}
+
 async function bootstrap() {
   try {
     await studioSettings.ensureBookingStartDateFromEnv();
   } catch (err) {
     console.warn('Could not sync booking start date:', err.message);
+  }
+
+  try {
+    await ensureTreatmentsDescriptionColumn();
+  } catch (err) {
+    console.error('Could not apply treatments description migration:', err.message);
+    process.exit(1);
   }
 
   if (process.env.BACKEND_URL || process.env.GOOGLE_WEBHOOK_URL) {

@@ -1,10 +1,11 @@
 import { motion } from 'framer-motion'
 
-function formatEuro(value) {
+function formatEuro(value, fractionDigits = 0) {
   return new Intl.NumberFormat('es-ES', {
     style: 'currency',
     currency: 'EUR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
   }).format(value || 0)
 }
 
@@ -12,7 +13,7 @@ function formatDelta(value, { suffix = '%', pts = false } = {}) {
   const amount = Number(value) || 0
   const sign = amount > 0 ? '+' : ''
   if (pts) return `${sign}${amount} pts`
-  if (suffix === '€') return `${sign}${formatEuro(amount)}`
+  if (suffix === '€') return `${sign}${formatEuro(amount, 2)}`
   return `${sign}${amount}${suffix}`
 }
 
@@ -145,7 +146,7 @@ export default function MetricsOverview({
         />
         <KpiCard
           label="Ticket medio"
-          value={formatEuro(snapshot.averageTicket)}
+          value={formatEuro(snapshot.averageTicket, 2)}
           hint={`${formatDelta(snapshot.ticketDelta, { suffix: '€' })} vs ${compare}`}
           delta={snapshot.ticketDelta}
         />

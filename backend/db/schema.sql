@@ -5,6 +5,7 @@ CREATE TABLE treatments (
   category VARCHAR(30) NOT NULL,
   name VARCHAR(100) NOT NULL,
   tag VARCHAR(200),
+  description TEXT,
   duration_min INTEGER NOT NULL,
   duration_max INTEGER,
   price DECIMAL(8,2),

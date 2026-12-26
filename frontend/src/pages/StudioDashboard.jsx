@@ -9,6 +9,7 @@ import RevenueChart from '../components/studio/RevenueChart'
 import TreatmentsPieChart from '../components/studio/TreatmentsPieChart'
 import SourcePieChart from '../components/studio/SourcePieChart'
 import TopClientsCard from '../components/studio/TopClientsCard'
+import TopTreatmentsCard from '../components/studio/TopTreatmentsCard'
 import ClientsTable from '../components/studio/ClientsTable'
 import ServicesTable from '../components/studio/ServicesTable'
 import TreatmentsCatalog from '../components/studio/TreatmentsCatalog'
@@ -17,6 +18,7 @@ import StudioSettingsPanel from '../components/studio/StudioSettingsPanel'
 import { useOwnerAuth } from '../hooks/useOwnerAuth'
 import {
   fetchByTreatment,
+  fetchContractedTreatments,
   fetchGoals,
   fetchMonthly,
   fetchOverview,
@@ -53,6 +55,7 @@ export default function StudioDashboard() {
   const [monthly, setMonthly] = useState([])
   const [topClients, setTopClients] = useState([])
   const [treatments, setTreatments] = useState([])
+  const [contractedTreatments, setContractedTreatments] = useState([])
   const [sources, setSources] = useState([])
   const [goals, setGoals] = useState([])
   const [periodKey, setPeriodKey] = useState('month')
@@ -76,15 +79,17 @@ export default function StudioDashboard() {
       fetchMonthly(12),
       fetchTopClients(5),
       fetchByTreatment(),
+      fetchContractedTreatments(8),
       fetchBySource(),
       fetchGoals().catch(() => ({ goals: [] })),
     ])
-      .then(([overviewRes, monthlyRes, topRes, treatmentRes, sourceRes, goalsRes]) => {
+      .then(([overviewRes, monthlyRes, topRes, treatmentRes, contractedRes, sourceRes, goalsRes]) => {
         if (cancelled) return
         setOverview(overviewRes)
         setMonthly(monthlyRes.months || [])
         setTopClients(topRes.clients || [])
         setTreatments(treatmentRes.treatments || [])
+        setContractedTreatments(contractedRes.treatments || [])
         setSources(sourceRes.sources || [])
         setGoals(goalsRes.goals || [])
       })
@@ -169,6 +174,8 @@ export default function StudioDashboard() {
                   <BestMonthCard bestMonth={overview?.bestMonth} />
                   <TopClientsCard clients={topClients} />
                 </div>
+
+                <TopTreatmentsCard treatments={contractedTreatments} />
 
                 <BookingsChart months={monthly} bestMonth={overview?.bestMonth} />
               </>

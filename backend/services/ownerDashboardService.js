@@ -880,6 +880,33 @@ async function getTopClients(limit = 5) {
   }));
 }
 
+async function getContractedByTreatment(limit = 8) {
+  const safeLimit = Math.min(20, Math.max(1, Number(limit) || 8));
+  const result = await query(
+    `SELECT
+       COALESCE(t.id, 'sin-tratamiento') AS treatment_id,
+       COALESCE(t.name, 'Sin tratamiento') AS treatment_name,
+       COALESCE(t.category, 'general') AS category,
+       COUNT(b.id)::int AS booking_count
+     FROM bookings b
+     JOIN clients c ON b.client_id = c.id
+     LEFT JOIN treatments t ON b.treatment_id = t.id
+     WHERE ${CONFIRMED_FILTER}
+       AND ${webFedSql()}
+     GROUP BY t.id, t.name, t.category
+     ORDER BY booking_count DESC, treatment_name ASC
+     LIMIT $1`,
+    [safeLimit]
+  );
+
+  return result.rows.map((row) => ({
+    treatmentId: row.treatment_id,
+    treatmentName: row.treatment_name,
+    category: row.category,
+    bookingCount: row.booking_count,
+  }));
+}
+
 async function getByTreatment() {
   const result = await query(
     `SELECT
@@ -1750,6 +1777,7 @@ module.exports = {
   getMonthlySeries,
   getTopClients,
   getByTreatment,
+  getContractedByTreatment,
   getBySource,
   listClients,
   getClientDetail,
