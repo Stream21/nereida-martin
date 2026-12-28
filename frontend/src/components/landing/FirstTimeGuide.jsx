@@ -41,13 +41,6 @@ const recommendations = [
     description: 'Ideal para empezar a cuidar tu piel desde cero.',
     icon: 'spa',
   },
-  {
-    need: 'Si quieres un efecto glow inmediato',
-    treatment: 'Ritual Glow',
-    detail: 'Tratamiento facial avanzado',
-    description: 'Perfecto antes de eventos o para verte mejor desde la primera sesión.',
-    icon: 'light_mode',
-  },
 ]
 
 const containerVariants = {
@@ -95,7 +88,7 @@ export default function FirstTimeGuide() {
             <motion.div
               key={rec.treatment}
               variants={prefersReducedMotion ? {} : cardVariants}
-              className="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/10 hover:border-primary/20 transition-colors"
+              className="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/10 hover:border-primary/20 transition-colors md:last:odd:col-span-2 md:last:odd:w-[calc(50%-0.5rem)] md:last:odd:justify-self-center"
             >
               <div className="flex items-start gap-4">
                 <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">

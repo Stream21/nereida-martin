@@ -11,6 +11,8 @@ import ReviewsCarousel from '../components/landing/ReviewsCarousel'
 import BookingCTA from '../components/landing/BookingCTA'
 import ContactSection from '../components/landing/ContactSection'
 import SectionDivider from '../components/ui/SectionDivider'
+import Snowfall from '../components/seasonal/Snowfall'
+import { isChristmasSeason } from '../utils/season'
 
 export default function Home() {
   const location = useLocation()
@@ -27,6 +29,7 @@ export default function Home() {
   return (
     <>
       <Navbar />
+      {isChristmasSeason() && <Snowfall />}
       <main className="pt-20">
         <HeroSection />
         <SectionDivider variant="wave" fill="surface-container-low" />

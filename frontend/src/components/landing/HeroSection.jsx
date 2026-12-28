@@ -6,7 +6,10 @@ import {
   useReducedMotion,
 } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
+import { Snowflake } from 'lucide-react'
 import GoldButton from '../ui/GoldButton'
+import SantaHat from '../seasonal/SantaHat'
+import { isChristmasSeason } from '../../utils/season'
 
 const floatingShapes = [
   { size: 320, top: '-8%', right: '-5%', delay: 0, duration: 20, color: 'rgba(183,139,125,0.07)' },
@@ -107,14 +110,28 @@ export default function HeroSection() {
       >
         <motion.div variants={stagger} initial="hidden" animate="visible">
 
+          {isChristmasSeason() && (
+            <motion.p
+              variants={fadeUp}
+              className="flex items-center justify-center gap-3 mb-5 sm:mb-6 font-headline italic text-2xl sm:text-3xl text-secondary"
+            >
+              <Snowflake size={16} className="text-primary" aria-hidden="true" />
+              ¡Felices fiestas!
+              <Snowflake size={16} className="text-primary" aria-hidden="true" />
+            </motion.p>
+          )}
+
           {/* Logo — brand centerpiece */}
           <motion.div variants={fadeUp} custom={0} className="flex justify-center mb-6 sm:mb-8">
             <h1 className="sr-only">Nereida Martín — Brow Artist</h1>
-            <img
-              src="/logo2.png"
-              alt="Nereida Martín — Brow Artist"
-              className="w-[88%] max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl xl:max-w-3xl h-auto drop-shadow-[0_12px_32px_rgba(183,139,125,0.25)]"
-            />
+            <div className="relative w-[88%] max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl xl:max-w-3xl">
+              <img
+                src="/logo2.png"
+                alt="Nereida Martín — Brow Artist"
+                className="w-full h-auto drop-shadow-[0_12px_32px_rgba(183,139,125,0.25)]"
+              />
+              {isChristmasSeason() && <SantaHat />}
+            </div>
           </motion.div>
 
           {/* Subtitle */}

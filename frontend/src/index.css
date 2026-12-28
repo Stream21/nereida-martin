@@ -133,3 +133,36 @@ select.rounded-2xl {
   background-size: 1.15rem 1.15rem;
   padding-right: 2.5rem;
 }
+
+/* Nieve navideña: solo transform, por debajo del navbar (z-50) */
+.snowfall {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snowflake {
+  position: absolute;
+  top: -24px;
+  color: var(--color-primary);
+  animation: snow-fall linear infinite;
+  will-change: transform;
+}
+
+@keyframes snow-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(var(--snow-drift), 27vh, 0) rotate(45deg); }
+  50% { transform: translate3d(0, 54vh, 0) rotate(90deg); }
+  75% { transform: translate3d(var(--snow-drift), 81vh, 0) rotate(135deg); }
+  100% { transform: translate3d(0, 108vh, 0) rotate(180deg); }
+}
+
+@media (max-width: 767px) {
+  .snowflake:nth-child(n + 11) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall { display: none; }
+}
