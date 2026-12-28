@@ -209,6 +209,10 @@ export function fetchOwnerBooking(bookingId) {
   return ownerFetch(`/bookings/${bookingId}`)
 }
 
+export function fetchPendingReviewBookings() {
+  return ownerFetch('/bookings/pending-review')
+}
+
 export function confirmOwnerBookingReview(bookingId) {
   return ownerFetch(`/bookings/${bookingId}/confirm-review`, { method: 'POST' })
 }

@@ -14,6 +14,7 @@ import {
   fetchOwnerAvailability,
 } from '../../utils/ownerApi'
 import {
+  bookingNeedsReview,
   bookingSourceLabel,
   bookingStatusLabel,
   formatEuro,
@@ -84,6 +85,7 @@ export default function BookingDetailContent({
   const [error, setError] = useState('')
   const [view, setView] = useState(initialView)
   const [actionError, setActionError] = useState('')
+  const [reviewNotice, setReviewNotice] = useState('')
   const [actionLoading, setActionLoading] = useState('')
   const [confirmReject, setConfirmReject] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -128,7 +130,8 @@ export default function BookingDetailContent({
   const hasPhoto = Boolean(booking?.hasPhoto || (booking?.photos && booking.photos.length > 0))
   const google = isGoogleBookingSource(booking?.source)
   const priceLabel = formatEuro(booking?.price)
-  const pendingReview = booking?.status === 'pending_review'
+  const pendingReview = bookingNeedsReview(booking)
+  const overlapHold = booking?.status === 'google_overlap'
   const numericId = Number(booking?.id || bookingId)
 
   const handleConfirmReview = async () => {
@@ -138,7 +141,12 @@ export default function BookingDetailContent({
     try {
       const res = await confirmOwnerBookingReview(numericId)
       if (res.booking) setFetched(res.booking)
-      onUpdated?.(res.booking || { ...booking, status: 'confirmed' })
+      if (res.keptOverlap) {
+        setReviewNotice('Tratamiento aceptado. El horario sigue solapado con Google Calendar.')
+      } else {
+        setReviewNotice('')
+      }
+      onUpdated?.(res.booking || { ...booking, status: res.keptOverlap ? 'google_overlap' : 'confirmed' })
     } catch (err) {
       setActionError(err.message || 'No se pudo confirmar la cita')
     } finally {
@@ -444,6 +452,12 @@ export default function BookingDetailContent({
         Solicitud pendiente. Revisa el cuestionario y las fotos, y confirma o descarta la cita aquí.
         El correo solo avisa de que hay un caso que revisar.
       </p>
+      {overlapHold && (
+        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+          Este horario choca con Google Calendar. Puedes aceptar el tratamiento igual; el aviso de
+          solape se mantiene hasta que se resuelva en la agenda.
+        </p>
+      )}
       {actionError && <p className="text-sm text-error">{actionError}</p>}
       {confirmReject ? (
         <div className="space-y-3">
@@ -576,15 +590,22 @@ export default function BookingDetailContent({
               </p>
             </div>
 
-            {booking?.status && (
-              <span
-                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${statusClass(
-                  booking.status
-                )}`}
-              >
-                {bookingStatusLabel(booking.status)}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingReview && (
+                <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-tertiary-container/50 text-on-surface">
+                  En revisión
+                </span>
+              )}
+              {booking?.status && booking.status !== 'pending_review' && (
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${statusClass(
+                    booking.status
+                  )}`}
+                >
+                  {bookingStatusLabel(booking.status)}
+                </span>
+              )}
+            </div>
 
             {booking?.isGroup && booking?.groupMembers?.length > 0 && (
               <div className="rounded-2xl bg-primary/8 border border-primary/15 px-4 py-3 space-y-2">
@@ -715,6 +736,12 @@ export default function BookingDetailContent({
               )}
             </div>
 
+            {reviewNotice && (
+              <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {reviewNotice}
+              </p>
+            )}
+
             {google && (
               <div className="flex items-start gap-3 rounded-2xl bg-surface-container-low border border-outline-variant/30 px-4 py-3">
                 <Icon name="lock" className="text-on-surface-variant text-lg shrink-0 mt-0.5" />
@@ -764,11 +791,15 @@ export default function BookingDetailContent({
                 whileTap={{ scale: 0.97 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
                 onClick={() => setView('photos')}
-                className="cursor-pointer w-full rounded-2xl px-4 py-3.5 min-h-12 text-sm font-medium flex items-center justify-between gap-3 bg-primary/15 text-primary"
+                className={`cursor-pointer w-full rounded-2xl px-4 py-3.5 min-h-12 text-sm font-medium flex items-center justify-between gap-3 ${
+                  pendingReview
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-primary/15 text-primary'
+                }`}
               >
                 <span className="inline-flex items-center gap-2">
                   <Icon name="photo_camera" className="text-lg" />
-                  Ver fotos
+                  {pendingReview ? 'Revisar fotos' : 'Ver fotos'}
                 </span>
                 <Icon name="chevron_right" className="text-lg" />
               </motion.button>

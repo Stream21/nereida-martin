@@ -1157,7 +1157,7 @@ function TimedGrid({
                             ? 'bg-surface-container border-outline-variant/40 text-on-surface-variant'
                             : ev.complimentary
                               ? 'bg-tertiary-container/90 border-tertiary/35 text-on-surface'
-                            : ev.status === 'pending_review'
+                            : ev.needsReview || ev.status === 'pending_review'
                               ? 'bg-tertiary-container/80 border-tertiary/30 text-on-surface'
                             : 'bg-primary/90 border-primary/30 text-on-primary'
                         }`}

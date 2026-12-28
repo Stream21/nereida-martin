@@ -81,6 +81,7 @@ export default function MetricsOverview({
   onPeriodChange,
   onOpenAgenda,
   onOpenServices,
+  onOpenPending,
 }) {
   if (!overview) return null
 
@@ -171,12 +172,12 @@ export default function MetricsOverview({
             type="button"
             whileTap={{ scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            onClick={onOpenAgenda}
+            onClick={onOpenPending || onOpenAgenda}
             className="cursor-pointer min-h-14 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left flex items-center justify-between gap-3"
           >
             <span>
               <strong className="block text-sm text-on-surface">Citas en revisión</strong>
-              <span className="text-xs text-on-surface-variant">Confirmar o marcar no apta</span>
+              <span className="text-xs text-on-surface-variant">Toca para ver y aceptar el tratamiento</span>
             </span>
             <span className="min-w-7 h-7 rounded-full bg-primary text-on-primary text-sm font-semibold grid place-items-center px-2">
               {overview.pendingReviewBookings ?? 0}

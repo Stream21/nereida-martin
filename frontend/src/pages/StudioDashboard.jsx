@@ -15,6 +15,7 @@ import ServicesTable from '../components/studio/ServicesTable'
 import TreatmentsCatalog from '../components/studio/TreatmentsCatalog'
 import StudioCalendar from '../components/studio/StudioCalendar'
 import StudioSettingsPanel from '../components/studio/StudioSettingsPanel'
+import PendingReviewsSheet from '../components/studio/PendingReviewsSheet'
 import { useOwnerAuth } from '../hooks/useOwnerAuth'
 import {
   fetchByTreatment,
@@ -22,6 +23,7 @@ import {
   fetchGoals,
   fetchMonthly,
   fetchOverview,
+  fetchPendingReviewBookings,
   fetchTopClients,
   fetchBySource,
 } from '../utils/ownerApi'
@@ -52,6 +54,10 @@ export default function StudioDashboard() {
     servicesSectionFromUrl === 'historial' ? 'historial' : 'catalog'
   )
   const [overview, setOverview] = useState(null)
+  const [pendingOpen, setPendingOpen] = useState(false)
+  const [pendingBookings, setPendingBookings] = useState([])
+  const [pendingLoading, setPendingLoading] = useState(false)
+  const [pendingError, setPendingError] = useState('')
   const [monthly, setMonthly] = useState([])
   const [topClients, setTopClients] = useState([])
   const [treatments, setTreatments] = useState([])
@@ -118,6 +124,43 @@ export default function StudioDashboard() {
     }
   }, [isAuthenticated, activeTab])
 
+  const loadPendingReviews = () => {
+    if (!isAuthenticated) return Promise.resolve()
+    setPendingLoading(true)
+    setPendingError('')
+    return fetchPendingReviewBookings()
+      .then((res) => {
+        const list = res.bookings || []
+        setPendingBookings(list)
+        setOverview((prev) => (prev ? { ...prev, pendingReviewBookings: list.length } : prev))
+      })
+      .catch((err) => {
+        setPendingError(err.message || 'No se pudieron cargar las pendientes')
+      })
+      .finally(() => {
+        setPendingLoading(false)
+      })
+  }
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined
+    loadPendingReviews()
+    return undefined
+    // Recarga al entrar y al cambiar de sección para mantener el número de la campana.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, activeTab])
+
+  const openPendingSheet = () => {
+    setPendingOpen(true)
+    loadPendingReviews()
+  }
+
+  const openPendingBooking = (booking) => {
+    setPendingOpen(false)
+    setActiveTab('agenda')
+    navigate(`/studio/panel?tab=agenda&cita=${booking.id}`)
+  }
+
   const handleLogout = () => {
     logout()
     navigate('/studio', { replace: true })
@@ -132,7 +175,19 @@ export default function StudioDashboard() {
   }
 
   return (
-    <StudioLayout activeTab={activeTab} onTabChange={setActiveTab} onLogout={handleLogout}>
+    <StudioLayout
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      onLogout={handleLogout}
+      pendingCount={
+        pendingBookings.length > 0
+          ? pendingBookings.length
+          : pendingLoading
+            ? overview?.pendingReviewBookings ?? 0
+            : pendingBookings.length
+      }
+      onOpenPending={openPendingSheet}
+    >
       {error && (
         <p className="text-sm text-error bg-error-container rounded-xl px-3 py-2 mb-4">{error}</p>
       )}
@@ -157,6 +212,7 @@ export default function StudioDashboard() {
                   periodKey={periodKey}
                   onPeriodChange={setPeriodKey}
                   onOpenAgenda={() => setActiveTab('agenda')}
+                  onOpenPending={openPendingSheet}
                   onOpenServices={() => {
                     setServicesSection('historial')
                     setActiveTab('services')
@@ -238,6 +294,15 @@ export default function StudioDashboard() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <PendingReviewsSheet
+        open={pendingOpen}
+        bookings={pendingBookings}
+        loading={pendingLoading}
+        error={pendingError}
+        onClose={() => setPendingOpen(false)}
+        onOpenBooking={openPendingBooking}
+      />
     </StudioLayout>
   )
 }

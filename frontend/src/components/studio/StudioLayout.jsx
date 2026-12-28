@@ -9,7 +9,33 @@ const TABS = [
   { id: 'settings', label: 'Ajustes', icon: 'settings' },
 ]
 
-export default function StudioLayout({ activeTab, onTabChange, onLogout, children }) {
+function PendingBell({ count, onClick }) {
+  const pending = Number(count) || 0
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer relative min-h-11 min-w-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
+      aria-label={pending > 0 ? `${pending} citas pendientes de aceptar` : 'Citas pendientes de aceptar'}
+    >
+      <Icon name="notifications" className="text-xl" filled={pending > 0} />
+      {pending > 0 && (
+        <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-semibold grid place-items-center">
+          {pending > 9 ? '9+' : pending}
+        </span>
+      )}
+    </button>
+  )
+}
+
+export default function StudioLayout({
+  activeTab,
+  onTabChange,
+  onLogout,
+  pendingCount = 0,
+  onOpenPending,
+  children,
+}) {
   const agendaFlush = activeTab === 'agenda'
 
   return (
@@ -37,28 +63,34 @@ export default function StudioLayout({ activeTab, onTabChange, onLogout, childre
             ))}
           </nav>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="cursor-pointer text-sm text-on-surface-variant hover:text-on-surface flex items-center gap-1 shrink-0 min-h-11"
-          >
-            <Icon name="logout" className="text-base" />
-            Salir
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <PendingBell count={pendingCount} onClick={onOpenPending} />
+            <button
+              type="button"
+              onClick={onLogout}
+              className="cursor-pointer text-sm text-on-surface-variant hover:text-on-surface flex items-center gap-1 shrink-0 min-h-11"
+            >
+              <Icon name="logout" className="text-base" />
+              Salir
+            </button>
+          </div>
         </div>
       </header>
 
       {/* ——— Mobile: compact top bar (nav lives at bottom) ——— */}
       <header className="md:hidden sticky top-0 z-30 shrink-0 h-12 px-3 flex items-center justify-between bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant/30">
         <StudioLogo variant="header" />
-        <button
-          type="button"
-          onClick={onLogout}
-          className="cursor-pointer min-h-11 min-w-11 flex items-center justify-center text-on-surface-variant rounded-full active:bg-surface-container"
-          aria-label="Salir"
-        >
-          <Icon name="logout" className="text-xl" />
-        </button>
+        <div className="flex items-center">
+          <PendingBell count={pendingCount} onClick={onOpenPending} />
+          <button
+            type="button"
+            onClick={onLogout}
+            className="cursor-pointer min-h-11 min-w-11 flex items-center justify-center text-on-surface-variant rounded-full active:bg-surface-container"
+            aria-label="Salir"
+          >
+            <Icon name="logout" className="text-xl" />
+          </button>
+        </div>
       </header>
 
       <main

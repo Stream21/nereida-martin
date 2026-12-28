@@ -6,11 +6,12 @@ const {
   formatIntakeSummary,
 } = require('../utils/webCalendarEvent');
 const { formatDeadlineSpanish } = require('../utils/cancellationPolicy');
+const { bookingNeedsReview } = require('../utils/bookingReview');
 
 async function loadReviewBooking(db, bookingId) {
   const result = await db.query(
     `SELECT b.id, b.status, b.start_time, b.end_time, b.google_event_id, b.intake_id,
-            b.visit_context, b.cancel_token, b.client_id, b.treatment_id,
+            b.visit_context, b.cancel_token, b.client_id, b.treatment_id, b.review_type,
             c.name AS client_name, c.email AS client_email, c.phone AS client_phone,
             t.name AS treatment_name, t.tag AS treatment_tag
      FROM bookings b
@@ -21,6 +22,34 @@ async function loadReviewBooking(db, bookingId) {
     [bookingId]
   );
   return result.rows[0] || null;
+}
+
+async function bookingHasPendingPhotos(db, row) {
+  const result = await db.query(
+    `SELECT 1
+     FROM henna_assessments ha
+     WHERE COALESCE(ha.status, 'pending') = 'pending'
+       AND (
+         ha.booking_id = $1
+         OR (
+           ha.client_id = $2
+           AND ha.booking_id IS NULL
+           AND $3 = 'micropigmentacion-soft-pixel'
+         )
+       )
+     LIMIT 1`,
+    [row.id, row.client_id, row.treatment_id]
+  );
+  return result.rows.length > 0;
+}
+
+async function rowNeedsReview(db, row) {
+  const pendingPhotos = await bookingHasPendingPhotos(db, row);
+  return bookingNeedsReview({
+    status: row.status,
+    reviewType: row.review_type,
+    pendingPhotos,
+  });
 }
 
 async function loadIntakeContext(db, intakeId) {
@@ -167,32 +196,51 @@ async function confirmPendingReview(bookingId) {
       await db.query('ROLLBACK');
       return { error: 'Cita no encontrada', status: 404 };
     }
-    if (row.status === 'confirmed') {
+    if (row.status === 'confirmed' && !row.review_type) {
       await db.query('COMMIT');
       return { ok: true, alreadyConfirmed: true };
     }
-    if (row.status !== 'pending_review') {
+    if (!(await rowNeedsReview(db, row))) {
       await db.query('ROLLBACK');
       return { error: 'Esta cita no está pendiente de revisión', status: 409 };
     }
 
-    await db.query(
-      `UPDATE bookings
-       SET status = 'confirmed',
-           review_type = NULL,
-           confirmation_sent = true,
-           last_sync_source = 'web',
-           updated_at = NOW()
-       WHERE id = $1`,
-      [id]
-    );
+    let keptOverlap = false;
+    await db.query('SAVEPOINT confirm_review');
+    try {
+      await db.query(
+        `UPDATE bookings
+         SET status = 'confirmed',
+             review_type = NULL,
+             confirmation_sent = true,
+             last_sync_source = 'web',
+             updated_at = NOW()
+         WHERE id = $1`,
+        [id]
+      );
+      await db.query('RELEASE SAVEPOINT confirm_review');
+    } catch (err) {
+      if (err.code !== '23P01') throw err;
+      await db.query('ROLLBACK TO SAVEPOINT confirm_review');
+      await db.query(
+        `UPDATE bookings
+         SET status = 'google_overlap',
+             review_type = NULL,
+             confirmation_sent = true,
+             last_sync_source = 'web',
+             updated_at = NOW()
+         WHERE id = $1`,
+        [id]
+      );
+      keptOverlap = true;
+    }
     await approveLinkedAssessments(db, id, row.client_id);
     const intake = await loadIntakeContext(db, row.intake_id);
     await db.query('COMMIT');
 
     await updateGoogleAfterConfirm(row, intake);
     await sendConfirmEmails(row);
-    return { ok: true };
+    return { ok: true, keptOverlap };
   } catch (err) {
     try {
       await db.query('ROLLBACK');
@@ -224,7 +272,7 @@ async function rejectPendingReview(bookingId) {
       await db.query('COMMIT');
       return { ok: true, alreadyCancelled: true };
     }
-    if (row.status !== 'pending_review') {
+    if (!(await rowNeedsReview(db, row))) {
       await db.query('ROLLBACK');
       return { error: 'Esta cita no está pendiente de revisión', status: 409 };
     }
@@ -232,6 +280,7 @@ async function rejectPendingReview(bookingId) {
     await db.query(
       `UPDATE bookings
        SET status = 'cancelled',
+           review_type = NULL,
            last_sync_source = 'web',
            updated_at = NOW()
        WHERE id = $1`,
@@ -274,7 +323,12 @@ async function resolveBookingIdFromAssessment(assessmentId) {
 
   const pending = await query(
     `SELECT id FROM bookings
-     WHERE client_id = $1 AND status = 'pending_review'
+     WHERE client_id = $1
+       AND status <> 'cancelled'
+       AND (
+         status = 'pending_review'
+         OR review_type IN ('photo', 'henna_photo')
+       )
      ORDER BY created_at DESC
      LIMIT 1`,
     [assess.rows[0].client_id]

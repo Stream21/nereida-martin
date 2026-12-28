@@ -187,6 +187,16 @@ router.delete('/notes/:id', async (req, res) => {
   }
 });
 
+router.get('/bookings/pending-review', async (req, res) => {
+  try {
+    const bookings = await dashboard.listPendingReviewBookings();
+    res.json({ bookings, count: bookings.length });
+  } catch (err) {
+    console.error('Owner pending review error:', err);
+    res.status(500).json({ error: 'Error interno del servidor' });
+  }
+});
+
 router.get('/calendar', async (req, res) => {
   try {
     const from = req.query.from;
@@ -294,7 +304,11 @@ router.post('/bookings/:id/confirm-review', async (req, res) => {
       return res.status(result.status || 400).json({ error: result.error });
     }
     const booking = await dashboard.getBookingDetail(id);
-    res.json({ booking, alreadyConfirmed: Boolean(result.alreadyConfirmed) });
+    res.json({
+      booking,
+      alreadyConfirmed: Boolean(result.alreadyConfirmed),
+      keptOverlap: Boolean(result.keptOverlap),
+    });
   } catch (err) {
     console.error('Owner confirm review error:', err);
     res.status(500).json({ error: 'Error interno del servidor' });

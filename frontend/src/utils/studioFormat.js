@@ -81,6 +81,13 @@ export function isGoogleBookingSource(source) {
   return typeof source === 'string' && source.startsWith('google')
 }
 
+export function bookingNeedsReview(booking) {
+  if (!booking || booking.status === 'cancelled') return false
+  if (booking.needsReview) return true
+  if (booking.status === 'pending_review') return true
+  return booking.reviewType === 'photo' || booking.reviewType === 'henna_photo'
+}
+
 export function bookingStatusLabel(status) {
   if (status === 'confirmed') return 'Confirmada'
   if (status === 'pending_review') return 'En revisión'

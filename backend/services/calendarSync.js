@@ -10,6 +10,7 @@ const { isGhostBlockEvent } = require('../utils/ghostCalendarEvent');
 const { normalizeImportedEventTimes } = require('../utils/importedEventTimes');
 const { hasOverlapWithRanges } = require('../utils/slotGrid');
 const { getAllDayBlockRange } = require('../utils/studioHours');
+const { statusAfterGoogleSync } = require('../utils/bookingReview');
 
 const ANTI_LOOP_MS = 30000;
 
@@ -163,7 +164,7 @@ async function upsertFromGoogleEvent(
       };
     }
 
-    const newStatus = cancelled ? 'cancelled' : 'confirmed';
+    const newStatus = statusAfterGoogleSync(existing, cancelled);
 
     try {
       await query(

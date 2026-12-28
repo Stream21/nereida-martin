@@ -5,6 +5,7 @@ const notesService = require('./ownerNotesService');
 const { formatIntakeForOwner } = require('../config/intakeQuestions');
 const { IMPORTED_CLIENT_EMAIL } = require('./studioSettings');
 const { listGoogleCalendarItemsInRange } = require('./ghostBlockRanges');
+const { PENDING_REVIEW_SQL, bookingNeedsReview } = require('../utils/bookingReview');
 
 const CONFIRMED_FILTER = `b.status = 'confirmed'`;
 const CONTRACTED_FILTER = `b.status IN ('confirmed', 'pending_review')`;
@@ -383,10 +384,6 @@ async function getOverview() {
              AND t.price IS NOT NULL
              AND NOT COALESCE(b.complimentary, false)
          ), 0)::numeric AS month_contracted_revenue,
-         COUNT(*) FILTER (
-           WHERE ${webFed}
-             AND b.status = 'pending_review'
-         )::int AS pending_review_bookings,
          COUNT(*) FILTER (WHERE ${webFed} AND ${CONFIRMED_FILTER} AND t.price IS NULL)::int AS bookings_without_price,
          COUNT(*) FILTER (WHERE ${imported})::int AS imported_total,
          COUNT(*) FILTER (
@@ -648,6 +645,14 @@ async function getOverview() {
        AND b.start_time < NOW() + INTERVAL '7 days'`
   );
 
+  const pendingReviewRes = await query(
+    `SELECT COUNT(*)::int AS count
+     FROM bookings b
+     JOIN clients c ON b.client_id = c.id
+     WHERE ${webFedSql()}
+       AND ${PENDING_REVIEW_SQL}`
+  );
+
   const bestRow = bestMonthRes.rows[0];
   const bestMonth = bestRow
     ? {
@@ -801,7 +806,7 @@ async function getOverview() {
     yearContractedBookings: row.year_contracted_bookings || 0,
     monthContractedRevenue,
     monthContractedBookings: row.month_contracted_bookings || 0,
-    pendingReviewBookings: row.pending_review_bookings || 0,
+    pendingReviewBookings: pendingReviewRes.rows[0]?.count || 0,
     averageTicket,
     occupancyMonth,
     newClientsMonth: clientsRow.new_clients_month || 0,
@@ -1286,7 +1291,7 @@ async function listCalendarEvents({ from, to }) {
             bg.participant_count AS group_participant_count,
             c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
             t.name AS treatment_name, t.tag AS treatment_tag, t.duration_min,
-            b.intake_id, i.flagged AS intake_flagged,
+            b.intake_id, i.flagged AS intake_flagged, b.review_type,
             jp.name AS joint_partner_name,
             EXISTS (
               SELECT 1 FROM henna_assessments ha
@@ -1296,7 +1301,19 @@ async function listCalendarEvents({ from, to }) {
                    AND ha.booking_id IS NULL
                    AND b.treatment_id = 'micropigmentacion-soft-pixel'
                  )
-            ) AS has_photo
+            ) AS has_photo,
+            EXISTS (
+              SELECT 1 FROM henna_assessments ha
+              WHERE COALESCE(ha.status, 'pending') = 'pending'
+                AND (
+                  ha.booking_id = b.id
+                  OR (
+                    ha.client_id = b.client_id
+                    AND ha.booking_id IS NULL
+                    AND b.treatment_id = 'micropigmentacion-soft-pixel'
+                  )
+                )
+            ) AS has_pending_photo
      FROM bookings b
      JOIN clients c ON b.client_id = c.id
      LEFT JOIN treatments t ON b.treatment_id = t.id
@@ -1329,6 +1346,12 @@ async function listCalendarEvents({ from, to }) {
     hasIntake: Boolean(row.intake_id),
     intakeFlagged: Boolean(row.intake_flagged),
     hasPhoto: Boolean(row.has_photo),
+    reviewType: row.review_type || null,
+    needsReview: bookingNeedsReview({
+      status: row.status,
+      reviewType: row.review_type,
+      pendingPhotos: Boolean(row.has_pending_photo),
+    }),
     jointGroupId: row.joint_group_id,
     jointRole: row.joint_role,
     jointPartnerName: row.joint_partner_name || null,
@@ -1388,6 +1411,8 @@ async function listCalendarEvents({ from, to }) {
       hasIntake: false,
       intakeFlagged: false,
       hasPhoto: false,
+      reviewType: null,
+      needsReview: false,
       jointGroupId: null,
       jointRole: null,
       jointPartnerName: null,
@@ -1465,7 +1490,7 @@ async function getBookingDetail(bookingId) {
   const result = await query(
     `SELECT
        b.id, b.start_time, b.end_time, b.status, b.source, b.treatment_id, b.visit_context,
-       b.intake_id, b.joint_group_id, b.joint_role, b.group_booking_id,
+       b.intake_id, b.joint_group_id, b.joint_role, b.group_booking_id, b.review_type,
        COALESCE(b.complimentary, false) AS complimentary,
        bg.participant_count AS group_participant_count,
        bg.person_block_minutes AS group_person_block_minutes,
@@ -1558,6 +1583,12 @@ async function getBookingDetail(bookingId) {
     intake,
     hasPhoto: photos.length > 0,
     photos,
+    reviewType: row.review_type || null,
+    needsReview: bookingNeedsReview({
+      status: row.status,
+      reviewType: row.review_type,
+      pendingPhotos: photos.some((photo) => !photo.status || photo.status === 'pending'),
+    }),
     notes,
     jointGroupId: row.joint_group_id,
     jointRole: row.joint_role,
@@ -1579,6 +1610,52 @@ async function getBookingDetail(bookingId) {
     isGroup: Boolean(row.group_booking_id),
     groupMembers,
   };
+}
+
+async function listPendingReviewBookings() {
+  const result = await query(
+    `SELECT b.id, b.start_time, b.end_time, b.status, b.source, b.review_type, b.treatment_id,
+            COALESCE(b.complimentary, false) AS complimentary,
+            c.id AS client_id, c.name AS client_name, c.phone AS client_phone,
+            t.name AS treatment_name, t.tag AS treatment_tag,
+            b.intake_id, i.flagged AS intake_flagged,
+            EXISTS (
+              SELECT 1 FROM henna_assessments ha
+              WHERE ha.booking_id = b.id
+                 OR (
+                   ha.client_id = b.client_id
+                   AND ha.booking_id IS NULL
+                   AND b.treatment_id = 'micropigmentacion-soft-pixel'
+                 )
+            ) AS has_photo
+     FROM bookings b
+     JOIN clients c ON c.id = b.client_id
+     LEFT JOIN treatments t ON t.id = b.treatment_id
+     LEFT JOIN booking_intakes i ON i.id = b.intake_id
+     WHERE ${webFedSql()}
+       AND ${PENDING_REVIEW_SQL}
+     ORDER BY b.start_time ASC`
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    status: row.status,
+    source: row.source,
+    complimentary: Boolean(row.complimentary),
+    reviewType: row.review_type || null,
+    needsReview: true,
+    treatmentId: row.treatment_id,
+    treatmentName: row.treatment_name || 'Cita',
+    treatmentTag: row.treatment_tag || '',
+    clientId: row.client_id,
+    clientName: row.client_name,
+    clientPhone: row.client_phone,
+    hasIntake: Boolean(row.intake_id),
+    intakeFlagged: Boolean(row.intake_flagged),
+    hasPhoto: Boolean(row.has_photo),
+  }));
 }
 
 async function listOwnerTreatments() {
@@ -1784,6 +1861,7 @@ module.exports = {
   updateClient,
   listCalendarEvents,
   getBookingDetail,
+  listPendingReviewBookings,
   listOwnerTreatments,
   listServices,
   listServicesForExport,
